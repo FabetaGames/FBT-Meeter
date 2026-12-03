@@ -436,7 +436,7 @@ class DiagnosticsTests(Base):
                     mock.patch.object(sd, "query_devices", lambda: [{"name": "Mic", "hostapi": 0, "max_input_channels": 2, "max_output_channels": 0}]):
                 d = devices.diagnose()
                 self.assertIn("0.5.0", d["problems"][0]["msg"])           # versão sem ASIO
-                self.assertIn("iniciar.bat", d["problems"][0]["msg"])
+                self.assertIn("pip install", d["problems"][0]["msg"])
                 sd.__version__ = "0.5.4"
                 d = devices.diagnose()
                 self.assertIn("ASIO4ALL", d["problems"][0]["msg"])        # versão ok: driver não visível

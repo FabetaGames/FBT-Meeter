@@ -303,13 +303,7 @@ class NoConsoleTests(unittest.TestCase):
                 p.kill()
                 p.wait()
 
-    def test_launchers_hide_the_console(self):
-        bat = (ROOT / "iniciar.bat").read_bytes().decode("ascii")
-        self.assertIn("\r\n", bat)
-        self.assertIn('start "" %PYW% FBTMeeter.pyw', bat)          # pythonw: sem console
-        self.assertNotIn("-m fbtmeeter --app", bat)                    # não roda mais com python.exe visível
-        vbs = (ROOT / "FBT Meeter.vbs").read_text(encoding="utf-8")
-        self.assertIn(", 0, False", vbs)                           # janela oculta
+    def test_launcher_hides_the_console(self):
         spec = (ROOT / "fbtmeeter.spec").read_text(encoding="utf-8")
         self.assertIn("console=False", spec)
         compile((ROOT / "FBTMeeter.pyw").read_text(encoding="utf-8"), "FBTMeeter.pyw", "exec")
@@ -322,13 +316,6 @@ class CheckAndLaunchTests(unittest.TestCase):
         self.assertGreaterEqual(check.parse("0.5.4"), check.MINIMUM["sounddevice"])
         self.assertGreaterEqual(check.parse("0.5.1.post1"), check.MINIMUM["sounddevice"])
         self.assertIn("sounddevice>=0.5.1", (ROOT / "requirements.txt").read_text())
-
-    def test_launchers_upgrade_old_libraries(self):
-        bat = (ROOT / "iniciar.bat").read_bytes().decode("ascii")
-        self.assertIn("-m fbtmeeter.check", bat)
-        self.assertIn("pip install --upgrade", bat)
-        self.assertIn("-m fbtmeeter.check", (ROOT / "FBT Meeter.vbs").read_text())
-        self.assertTrue((ROOT / "diagnostico.bat").exists())
 
     def test_diagnostics_endpoint_and_cli(self):
         with tempfile.TemporaryDirectory() as d:

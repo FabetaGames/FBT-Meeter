@@ -109,7 +109,7 @@ def diagnose() -> dict:
     pr = d["problems"]
     if sd is None:
         pr.append({"code": "portaudio", "msg": f"O PortAudio/sounddevice não carregou: {IMPORT_ERROR}. "
-                   "Rode o iniciar.bat (ele instala/atualiza as bibliotecas)."})
+                   "Instale as bibliotecas: python -m pip install -r requirements.txt"})
         return d
     try:
         d["portaudio"] = sd.get_portaudio_version()[1]
@@ -130,7 +130,7 @@ def diagnose() -> dict:
             msg = "O ASIO está desligado (opção --no-asio)."
         elif _ver(ver) < (0, 5, 1):
             msg = (f"O ASIO não está disponível: o sounddevice instalado é o {ver or '?'} e o ASIO só existe a partir da "
-                   "0.5.1. Feche o programa e rode o iniciar.bat (ele atualiza), ou: python -m pip install -U sounddevice")
+                   "0.5.1. Feche o programa e rode: python -m pip install -U sounddevice")
         else:
             msg = (f"Nenhum driver ASIO foi encontrado por este Python de {d['python_bits']} bits. Instale o driver "
                    f"(ex.: ASIO4ALL v2) numa versão de {d['python_bits']} bits, abra o painel dele ao menos uma vez e "
