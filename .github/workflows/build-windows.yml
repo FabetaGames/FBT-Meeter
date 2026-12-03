@@ -11,7 +11,7 @@ jobs:
       - run: python -m unittest discover -s tests -t .
       - run: pyinstaller --noconfirm fbtmeeter.spec
       - run: choco install innosetup -y --no-progress
-      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.0.0 installer\fbtmeeter.iss'
+      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\fbtmeeter.iss'
       - run: Compress-Archive -Path dist\FBTMeeter\* -DestinationPath dist_installer\FBTMeeter-portatil.zip
       - uses: actions/upload-artifact@v4
         with: { name: FBTMeeter-instalador, path: dist_installer/* }
