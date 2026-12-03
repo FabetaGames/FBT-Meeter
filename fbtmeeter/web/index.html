@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBT Meeter</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="shortcut icon" href="/icon.png">
+<style>
+:root{
+  --bg:#1b2227; --panel:#26323a; --panel2:#2f3d46; --edge:#43545f; --text:#dfe8ec; --dim:#8da0aa;
+  --teal:#3fb6c4; --green:#5ddc72; --yellow:#e9b949; --red:#ff5a4f; --blue:#4aa8e8; --fader:#10161a; --radius:6px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:12px/1.3 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+select,input[type=text],input[type=number]{background:var(--fader);border:1px solid var(--edge);border-radius:4px;padding:2px 4px;min-width:0;width:100%}
+select:focus,input:focus,button:focus-visible,.fader:focus-visible,.knob:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+button{background:var(--panel2);border:1px solid var(--edge);border-radius:4px;padding:2px 8px;cursor:pointer}
+button:hover{border-color:var(--teal)}
+header{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;height:40px;padding:0 10px;background:linear-gradient(#34444e,#222d34);border-bottom:1px solid #0b0f12;white-space:nowrap;overflow:hidden}
+header>*{flex:0 0 auto}
+.logo{font-weight:800;letter-spacing:.5px;font-size:15px}
+.logo b{color:var(--teal)}
+.sp{flex:1 1 auto!important}
+.pwr{min-width:130px;font-weight:700;padding:4px 10px;border-radius:4px;font-size:11px}
+.pwr.on{background:#1c4a2d;border-color:var(--green);color:#bff7cb}
+.pwr.off{background:#4a2323;border-color:#8a3a3a;color:#ffc2bd}
+.hl{display:flex;align-items:center;gap:5px;color:var(--dim);font-size:11px}
+.hl select{width:auto}
+.stat{flex:0 1 auto!important;min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;color:var(--dim);font-size:11px}
+.stat b{color:var(--text)}
+header button{font-size:11px;padding:3px 7px}
+main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px;padding:8px;height:calc(100% - 40px)}
+section{display:flex;flex-direction:column;min-height:0;min-width:0}
+.sh{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.sh h2{margin:0;font-size:11px;letter-spacing:1.5px;color:var(--teal);font-weight:700}
+.sh .sp{flex:1}
+.sh label{color:var(--dim);font-size:11px;display:flex;gap:5px;align-items:center}
+.sh select{width:auto}
+.scroller{display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;padding-bottom:6px;scroll-snap-type:x proximity;flex:1;min-height:0}
+.scroller::-webkit-scrollbar{height:12px}
+.scroller::-webkit-scrollbar-track{background:#0f1417;border-radius:6px}
+.scroller::-webkit-scrollbar-thumb{background:#4f636f;border-radius:6px;border:2px solid #0f1417}
+.scroller::-webkit-scrollbar-thumb:hover{background:var(--teal)}
+.card{flex:0 0 calc((100% - (var(--n) - 1) * 6px) / var(--n));scroll-snap-align:start;background:var(--panel);border:1px solid var(--edge);border-radius:var(--radius);padding:6px;display:flex;flex-direction:column;gap:5px;min-width:0;overflow-y:auto;overflow-x:hidden}
+.card.bus{background:#232e35}
+.top{display:flex;gap:5px;align-items:center}
+.top input{font-weight:700;text-align:center;background:#1a3a42;border-color:#2c6573}
+.card.bus .top input{background:#3d3320;border-color:#7a6430}
+.tag{font-size:10px;padding:1px 5px;border-radius:3px;background:#1a2227;color:var(--dim);white-space:nowrap}
+.tag.hw{color:var(--green)} .tag.virtual{color:var(--teal)} .tag.A{color:var(--yellow)} .tag.B{color:var(--blue)}
+.row{display:flex;gap:4px;align-items:center}
+.row>*{flex:1}
+.row label{flex:0 0 auto;color:var(--dim);font-size:10px}
+.dev{display:flex;flex-direction:column;gap:4px}
+.st{font-size:10px;min-height:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+.st.ok{color:var(--green)} .st.err{color:var(--red)} .st.wait{color:var(--yellow)}
+.knobs{display:grid;gap:2px;justify-items:center}
+.knobs.k3{grid-template-columns:repeat(3,1fr)}
+.knobs.k4{grid-template-columns:repeat(4,1fr)}
+.kn{display:flex;flex-direction:column;align-items:center;gap:0;font-size:9px;color:var(--dim);letter-spacing:.3px}
+.kn span.v{font-variant-numeric:tabular-nums;color:var(--text);font-size:10px}
+.knob{width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#5b707c,#27343c);border:2px solid #0c1114;box-shadow:0 0 0 1px #4f636f;position:relative;cursor:ns-resize;touch-action:none}
+.knob.sm{width:28px;height:28px}
+.knob i{position:absolute;left:50%;top:3px;width:3px;height:13px;margin-left:-1.5px;background:var(--green);border-radius:2px;transform-origin:1.5px 16px}
+.knob.sm i{height:9px;top:2px;transform-origin:1.5px 12px;background:var(--teal)}
+.knob.dn i{background:var(--yellow)}
+.mix{display:flex;gap:4px;flex:1 0 220px;min-height:220px}
+.routes{display:flex;flex-direction:column;gap:2px;width:40px;flex:0 0 40px;justify-content:space-between}
+.routes button{padding:0;font-size:10px;font-weight:700;border-radius:3px;flex:1;max-height:22px;min-height:14px;text-align:left;padding-left:3px;color:var(--dim)}
+.routes button.on{color:#06210d;border-color:transparent}
+.routes .A.on{background:var(--green)} .routes .B.on{background:#4ac0e0}
+.vname{writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;font-weight:700;letter-spacing:1px;color:var(--teal);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 0 16px;font-size:12px}
+.bus .vname{color:var(--yellow)}
+.faderbox{display:flex;gap:3px;flex:1;min-width:0;justify-content:flex-end}
+.scale{position:relative;font-size:8px;color:var(--dim);text-align:right;width:18px}
+.scale span{position:absolute;right:0;transform:translateY(-50%);line-height:1}
+.fader{position:relative;width:34px;cursor:ns-resize;touch-action:none}
+.fader::before{content:"";position:absolute;left:50%;top:15px;bottom:15px;width:6px;margin-left:-3px;background:var(--fader);border-radius:3px;box-shadow:0 0 0 1px #4f636f inset}
+.thumb{position:absolute;left:2px;width:30px;height:30px;margin-top:-15px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#8cf09b,#2f9c45);border:2px solid #0c1114;color:#04210b;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.thumb.over{background:radial-gradient(circle at 35% 30%,#ff9a92,#c1291d);color:#fff}
+#mcbtn{background:#b86a1f;border-color:#e08a2e;color:#fff}
+#mcbtn:hover{background:#cf7a28;border-color:#ffb15a}
+#rxbtn{background:#1f5fa8;border-color:#4aa8e8;color:#fff}
+#rxbtn:hover{background:#2a73c4;border-color:#7cc2f5}
+.meters{display:flex;gap:2px}
+.meter{width:8px;background:#0b0f11;border:1px solid #000;border-radius:2px;position:relative;overflow:hidden;margin:6px 0}
+.meters.dim{opacity:.35;filter:saturate(.5)}
+.meter .fill{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(to top,var(--green) 0%,var(--green) 62%,var(--yellow) 80%,var(--red) 100%);background-size:100% var(--h,200px);background-position:bottom}
+.meter::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(to top,transparent 0 2px,#0b0f11 2px 3px)}
+.btns{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.btns button{padding:3px 0;font-size:10px;font-weight:700;background:transparent;color:var(--text);border-color:#6a808d}
+.btns button.on{color:#111;border-color:transparent}
+.b-mute.on{background:var(--red);color:#fff} .b-solo.on{background:var(--yellow)} .b-mono.on{background:var(--blue)}
+.led{width:10px;height:10px;border-radius:50%;background:#400;border:1px solid #000;flex:0 0 10px}
+.led.on{background:var(--red);box-shadow:0 0 6px var(--red)}
+.side{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:var(--radius);padding:6px 9px}
+.panel h3{margin:0 0 5px;font-size:11px;letter-spacing:1.5px;color:var(--teal)}
+.peer{display:flex;gap:8px;padding:3px 0;border-top:1px solid #35444e}
+.peer:first-of-type{border-top:0}
+.peer b{color:var(--teal)}
+.hint{color:var(--dim);font-size:11px}
+.rxdot{width:10px;height:10px;border-radius:50%;background:#6a7a86;display:inline-block}
+.rxbar{width:90px;height:8px;background:#0c1015;border-radius:4px;overflow:hidden}.rxbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2ee696,#ffb02e)}
+.nav{padding:0 7px}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:8px;width:min(860px,92vw);max-height:84vh;padding:12px;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.dh{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.prob{background:#3b2f12;border:1px solid #8a6a14;border-radius:6px;padding:6px 9px;margin-bottom:6px}
+.okmsg{background:#1c4a2d;border:1px solid var(--green);border-radius:6px;padding:6px 9px;margin-bottom:6px}
+#diagtxt{font:11px/1.4 Consolas,monospace;white-space:pre-wrap;word-break:break-all;background:#0f1417;border-radius:6px;padding:8px;margin:0}
+#diagdot{color:var(--yellow)}
+#lost{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;font-size:18px;text-align:center;z-index:9}
+#lost.show{display:flex}
+#toast{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#4a2323;border:1px solid #8a3a3a;padding:6px 12px;border-radius:6px;display:none;z-index:8}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">FBT <b>Meeter</b></div>
+  <button id="pwr" class="pwr off" title="Liga ou desliga todo o áudio">ÁUDIO DESLIGADO</button>
+  <span class="hl">Latência
+    <select id="lat" title="Tamanho do bloco de áudio: menor = menos atraso, mas exige mais do PC. Em ASIO vale o buffer configurado no driver."></select>
+  </span>
+  <span class="hl">Taxa
+    <select id="rate" title="Taxa de amostragem. Auto acompanha o driver ASIO (ex.: ASIO4ALL a 44100)."></select>
+  </span>
+  <label class="hl" title="WASAPI exclusivo: menor latência, mas o dispositivo fica só para o FBT Meeter. Se não abrir, volta ao modo compartilhado."><input type="checkbox" id="excl" style="width:auto"> Exclusivo</label>
+  <span class="stat" id="stats"></span>
+  <span class="sp"></span>
+  <select id="presets" style="width:110px" aria-label="Preset" title="Presets salvos: escolha um e clique em Carregar"></select>
+  <button id="psave" title="Salva a configuração atual (entradas, saídas, volumes) como um preset">Salvar…</button>
+  <button id="pload" title="Carrega o preset escolhido na lista ao lado">Carregar</button>
+  <button id="pdel" title="Apaga o preset escolhido na lista (não dá para desfazer)">Apagar</button>
+  <button id="refresh" title="Procura de novo os dispositivos de áudio">⟳</button>
+  <button id="mcbtn" title="FBT Macro Botões: botões e atalhos de teclado para mutar, volume, saídas, áudios e mais">Macros</button>
+  <button id="rxbtn" title="Receber áudio de outro PC e escolher para qual saída ele vai (ex.: para o OBS)">Receptor</button>
+  <button id="optbtn" title="Iniciar com o Windows, bandeja do sistema, sair">Opções</button>
+  <button id="diagbtn" title="Mostra o que o programa enxerga do seu áudio (ASIO, dispositivos, sinal)">Diagnóstico<span id="diagdot" hidden> ⚠</span></button>
+</header>
+<dialog id="diag"><div class="dh"><b>Diagnóstico de áudio</b><span class="sp"></span><button id="diagcopy" title="Copia o diagnóstico para colar numa mensagem">Copiar</button><button id="diagclose" title="Fecha esta janela">Fechar</button></div>
+  <div id="diagprob"></div><pre id="diagtxt"></pre></dialog>
+<dialog id="ask"><form method="dialog" id="askform" style="display:flex;flex-direction:column;gap:10px;min-width:320px;max-width:520px">
+  <div id="asktxt" style="white-space:pre-wrap"></div>
+  <input type="text" id="askin" maxlength="40" autocomplete="off" style="display:none">
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" id="askno">Cancelar</button><button type="submit" id="askyes">OK</button></div>
+</form></dialog>
+<dialog id="rx"><div class="dh"><b>Receptor</b><span class="sp"></span><button id="rxrefresh" title="Procurar novos áudios na rede agora">⟳ Atualizar</button><button id="rxpwr"></button><button id="rxclose" title="Fecha a janela do Receptor">Fechar</button></div>
+  <div class="hint" style="margin-bottom:8px">Mostra os áudios que outros PCs estão enviando (VBAN). Para cada um, escolha a saída de áudio deste PC para onde ele vai (um cabo virtual, por exemplo) e use essa saída como fonte no OBS.</div>
+  <div id="rxerr" class="hint" style="color:#ff8a80;margin-bottom:6px"></div>
+  <div id="rxlist"></div></dialog>
+<dialog id="opts"><div class="dh"><b>Opções</b><span class="sp"></span><button id="optclose" title="Fecha as opções">Fechar</button></div>
+  <div style="display:flex;flex-direction:column;gap:10px;padding:10px 4px;min-width:340px">
+    <label class="hl"><input type="checkbox" id="o_auto" style="width:auto"> Iniciar com o Windows</label>
+    <label class="hl"><input type="checkbox" id="o_min" style="width:auto"> Iniciar minimizado na bandeja</label>
+    <label class="hl"><input type="checkbox" id="o_tray" style="width:auto"> Fechar a janela minimiza para a bandeja</label>
+    <label class="hl"><input type="checkbox" id="o_mc_on" style="width:auto"> Macros ativados ao iniciar (atalhos de teclado)</label>
+    <label class="hl" style="padding-left:22px"><input type="checkbox" id="o_mc_show" style="width:auto"> …e abrir a janela dos macros (desmarcado = invisível, sem ícone na barra de tarefas)</label>
+    <div id="o_note" style="opacity:.75;font-size:12px"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="o_reset" title="Volta entradas, saídas, latência e opções ao padrão (os presets salvos ficam)">Restaurar padrões…</button><button id="o_restart" title="Fecha e abre o programa de novo (libera o driver de áudio, útil quando o ASIO trava)">Reiniciar o programa</button><button id="o_quit" title="Encerra o áudio e fecha o programa por completo">Sair do FBT Meeter</button></div>
+  </div></dialog>
+<main>
+  <section>
+    <div class="sh"><h2>ENTRADAS</h2><span class="sp"></span>
+      <label>Mostrar <select id="nIn" title="Quantas entradas aparecem na tela ao mesmo tempo"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>10</option></select></label>
+      <button class="nav" title="Rolar entradas para a esquerda" data-s="in" data-d="-1" aria-label="Rolar para a esquerda">◀</button><button class="nav" title="Rolar entradas para a direita" data-s="in" data-d="1" aria-label="Rolar para a direita">▶</button></div>
+    <div class="scroller" id="strips"></div>
+  </section>
+  <section class="side">
+    <section style="flex:1;min-height:0">
+      <div class="sh"><h2>SAÍDAS</h2><span class="sp"></span>
+        <label>Mostrar <select id="nOut" title="Quantas saídas aparecem na tela ao mesmo tempo"><option>2</option><option selected>3</option><option>4</option><option>6</option><option>12</option></select></label>
+        <button class="nav" title="Rolar saídas para a esquerda" data-s="out" data-d="-1" aria-label="Rolar para a esquerda">◀</button><button class="nav" title="Rolar saídas para a direita" data-s="out" data-d="1" aria-label="Rolar para a direita">▶</button></div>
+      <div class="scroller" id="buses"></div>
+    </section>
+    <div class="panel" id="net"><h3>REDE · VBAN</h3><div id="peers" class="hint">Procurando outros PCs com FBT Meeter…</div>
+      <div class="hint" style="margin-top:6px">Saída: escolha “VBAN (rede)” e ela já recebe um nome automático (você pode mudar). Entrada: escolha “VBAN (rede)” e selecione o stream na lista “detectados”.</div></div>
+  </section>
+</main>
+<div id="lost">Conexão com o FBT Meeter perdida.<br>Feche esta janela e abra o programa de novo.</div>
+<div id="toast" role="alert"></div>
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+};
+const store = {
+  get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+let toastT;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = "none", 4500); }
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "X-FBT": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const send = (path, body) => api(path, body).catch(e => toast(e.message));
+
+/* ---------- controles ---------- */
+function makeFader({ min, max, def, onchange }) {
+  let v = def;
+  const thumb = h("div", { class: "thumb" });
+  const el = h("div", { class: "fader", tabindex: 0, role: "slider", "aria-label": "Ganho (dB)", title: "Volume (ganho em dB). Arraste, use as setas ou dê duplo clique para voltar a 0 dB", "aria-valuemin": min, "aria-valuemax": max });
+  el.append(thumb);
+  const txt = x => x <= -59.9 ? "-∞" : (x > 0 ? "+" : "") + x.toFixed(1);
+  const draw = () => { const f = (v - min) / (max - min); thumb.style.top = `calc(15px + (100% - 30px) * ${1 - f})`; thumb.textContent = txt(v); thumb.classList.toggle("over", v > 0.05); el.setAttribute("aria-valuenow", v.toFixed(1)); };
+  const set = (x, fire = true) => { x = clamp(x, min, max); if (Math.abs(x - v) < 0.01) return; v = x; draw(); if (fire) onchange(v); };
+  const range = () => Math.max(60, el.clientHeight - 30);
+  let y0, v0;
+  el.addEventListener("pointerdown", e => { el.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = v; e.preventDefault(); el.focus(); });
+  el.addEventListener("pointermove", e => { if (el.hasPointerCapture(e.pointerId)) set(v0 - (e.clientY - y0) * (max - min) / range() * (e.shiftKey ? .2 : 1)); });
+  el.addEventListener("wheel", e => { e.preventDefault(); set(v + (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? .5 : 2)); }, { passive: false });
+  el.addEventListener("keydown", e => { const k = { ArrowUp: 1, ArrowDown: -1, PageUp: 6, PageDown: -6 }[e.key]; if (k) { set(v + k); e.preventDefault(); } if (e.key === "Home") set(max); if (e.key === "End") set(min); });
+  el.addEventListener("dblclick", () => set(def));
+  draw();
+  return { el, get: () => v, set: x => set(x, false) };
+}
+// step: unidade de uma volta de roda/tecla; int = valores inteiros (ex.: Denoiser 0-3)
+function makeKnob({ min, max, def, label, fmt, cls, onchange, int, tip }) {
+  let v = def;
+  const needle = h("i");
+  const el = h("div", { class: "knob " + (cls || ""), tabindex: 0, role: "slider", "aria-label": label, title: tip || "", "aria-valuemin": min, "aria-valuemax": max });
+  el.append(needle);
+  const val = h("span", { class: "v" });
+  const draw = () => { needle.style.transform = `rotate(${-135 + 270 * (v - min) / (max - min)}deg)`; val.textContent = fmt(v); el.setAttribute("aria-valuenow", v); };
+  const set = (x, fire = true) => { x = clamp(int ? Math.round(x) : x, min, max); if (x === v) return; v = x; draw(); if (fire) onchange(v); };
+  const unit = int ? 1 : (max - min) / 40;
+  let y0, v0;
+  el.addEventListener("pointerdown", e => { el.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = v; e.preventDefault(); el.focus(); });
+  el.addEventListener("pointermove", e => { if (el.hasPointerCapture(e.pointerId)) set(v0 - (e.clientY - y0) * (int ? 1 / 25 : (max - min) / 150) * (e.shiftKey ? .25 : 1)); });
+  el.addEventListener("wheel", e => { e.preventDefault(); set(v + (e.deltaY < 0 ? 1 : -1) * unit); }, { passive: false });
+  el.addEventListener("keydown", e => { const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 4, PageDown: -4 }[e.key]; if (k) { set(v + k * unit); e.preventDefault(); } });
+  el.addEventListener("dblclick", () => set(def));
+  draw();
+  return { el: h("div", { class: "kn" }, el, h("span", {}, label), val), get: () => v, set: x => set(x, false) };
+}
+function makeMeter() {
+  const mk = () => { const f = h("div", { class: "fill" }); return { box: h("div", { class: "meter" }, f), f }; };
+  const L = mk(), R = mk();
+  const el = h("div", { class: "meters" }, L.box, R.box);
+  return { el, set(db) { [L, R].forEach((m, i) => { const p = clamp((db[i] + 60) / 72, 0, 1); m.f.style.height = (p * 100) + "%"; m.f.style.setProperty("--h", m.box.clientHeight + "px"); }); } };
+}
+const SCALE = [12, 6, 0, -6, -12, -24, -36, -60];
+// posição proporcional ao fader (linear em dB, de -60 a +12), igual à da bolinha
+const makeScale = () => h("div", { class: "scale" }, SCALE.map(db => { const t = h("span", {}, (db > 0 ? "+" : "") + db); t.style.top = `calc(15px + (100% - 30px) * ${1 - (db + 60) / 72})`; return t; }));
+
+/* ---------- estado ---------- */
+let S = null, DEV = { inputs: [], outputs: [] }, cards = { strips: {}, buses: {} }, STREAMS = [];
+// Lista de streams detectados (recebendo ou anunciados por outros PCs) para escolher numa entrada VBAN
+function fillStreams(sel, current) {
+  const want = ["", ...STREAMS.map(x => x.name)];
+  if (current && !want.includes(current)) want.push(current);
+  const key = want.join("|") + "#" + STREAMS.map(x => x.state).join(",");
+  if (sel.dataset.key === key) return;
+  sel.dataset.key = key;
+  sel.replaceChildren(h("option", { value: "" }, STREAMS.length ? `▼ detectados (${STREAMS.length})` : "▼ nenhum stream detectado"),
+    ...STREAMS.map(x => h("option", { value: x.name }, `${x.state === "recebendo" ? "● " : "○ "}${x.name}${x.host ? " · " + x.host : ""}`)));
+  sel.value = "";
+}
+const NOISE_TXT = ["OFF", "1", "2", "3"];
+const NOISE_TIP = "Supressão de ruído: OFF, 1 leve (-12 dB), 2 média (-24 dB), 3 forte (-36 dB)";
+const knobTxt = v => v === 0 ? "OFF" : v.toFixed(1);
+
+function devSelect(kind, cur, onchange, id) {
+  const list = kind === "inputs" ? DEV.inputs : DEV.outputs;
+  const none = kind === "outputs" ? "— nenhum (só medidor) —" : "— nenhum —";
+  const sel = h("select", { "aria-label": "Dispositivo de áudio" }, h("option", { value: "" }, none), list.map(d => h("option", { value: d.key }, d.hostapi ? `${d.name} [${d.hostapi}]` : d.name)));
+  sel.value = cur || "";
+  if (cur && sel.value !== cur) { sel.append(h("option", { value: cur }, cur + " (ausente)")); sel.value = cur; }
+  sel.addEventListener("change", () => onchange(sel.value || null));
+  return sel;
+}
+function chSelect(label, kind, devKey, cur, onchange) {
+  const d = (kind === "inputs" ? DEV.inputs : DEV.outputs).find(x => x.key === devKey);
+  const n = d ? Math.min(d.channels, 64) : 2;
+  const sel = h("select", { "aria-label": "Canal " + label, title: "Canal físico do dispositivo (ASIO/multicanal): " + label }, h("option", { value: 0 }, "auto"),
+    Array.from({ length: n }, (_, i) => h("option", { value: i + 1 }, String(i + 1))));
+  sel.value = String(cur);
+  sel.addEventListener("change", () => onchange(+sel.value));
+  return sel;
+}
+function setStatus(el, text) {
+  const t = text || "idle";
+  el.textContent = t === "idle" ? "—" : t;
+  el.title = t;
+  el.className = "st " + (t.startsWith("ok") && !t.includes(" · sem ") && !t.includes("não está") ? "ok" : t.startsWith("erro") ? "err" : t === "idle" ? "" : "wait");
+}
+
+function buildStrip(s) {
+  const post = body => send("/api/strip/" + s.id, body);
+  const c = { s, root: h("div", { class: "card", "data-id": s.id }) };
+  const lbl = h("input", { type: "text", value: s.label, maxlength: 24, "aria-label": "Nome da entrada", title: "Nome da entrada (clique para renomear)" });
+  c.vname = h("div", { class: "vname" }, s.label);
+  lbl.addEventListener("change", () => { post({ label: lbl.value }); c.vname.textContent = lbl.value; });
+  const src = h("select", { "aria-label": "Origem", title: "De onde vem o áudio: placa de som, rede (VBAN) ou placa e também enviando para a rede" }, h("option", { value: "device" }, "Placa de som"), h("option", { value: "vban" }, "VBAN (rede)"), h("option", { value: "both" }, "Placa + enviar VBAN"));
+  src.value = s.source;
+  const status = h("div", { class: "st" });
+  const rebuildSrc = () => {
+    box.replaceChildren();
+    if (c.s.source === "vban") {
+      const nm = h("input", { type: "text", value: c.s.vban_name || "", placeholder: "nome do stream", maxlength: 16, "aria-label": "Nome do stream VBAN" });
+      nm.addEventListener("change", () => { c.s.vban_name = nm.value; post({ vban_name: nm.value }); });
+      const pick = h("select", { "aria-label": "Streams detectados na rede", title: "● recebendo agora · ○ anunciado por outro PC. Escolha para usar o nome." });
+      pick.addEventListener("change", () => { if (pick.value) { nm.value = pick.value; post({ vban_name: pick.value }); setTimeout(refreshState, 400); } });
+      c.pick = pick; c.nm = nm; c.snm = null;
+      fillStreams(pick, c.s.vban_name);
+      box.append(nm, pick);
+    } else {
+      c.pick = null;
+      const ds = devSelect("inputs", c.s.device, v => post({ device: v, ch_l: 0, ch_r: 0 }));
+      const l = chSelect("L", "inputs", c.s.device, c.s.ch_l, v => post({ ch_l: v }));
+      const r = chSelect("R", "inputs", c.s.device, c.s.ch_r, v => post({ ch_r: v }));
+      c.ds = ds;
+      box.append(ds, h("div", { class: "row" }, h("label", {}, "L"), l, h("label", {}, "R"), r));
+      ds.addEventListener("change", () => setTimeout(refreshState, 600));
+      c.snm = null;
+      if (c.s.source === "both") {   // além da placa de som, envia este áudio (já processado) por VBAN
+        const snm = h("input", { type: "text", value: c.s.send_name || "", placeholder: "nome do stream", maxlength: 16, "aria-label": "Nome do stream VBAN enviado", title: "Nome gerado automaticamente (PC + entrada). Pode editar; o PC que recebe escolhe este nome na lista." });
+        snm.addEventListener("change", () => { c.s.send_name = snm.value; post({ send_name: snm.value }); });
+        const pb = portBox(() => c.s.send_port, v => { c.s.send_port = v; post({ send_port: v }); }, "Porta VBAN de destino", () => c.s.port_active);
+        c.snm = snm; c.sportbox = pb;
+        box.append(snm, pb.row);
+      }
+    }
+  };
+  src.addEventListener("change", () => { c.s.source = src.value; rebuildSrc(); post({ source: src.value }); setTimeout(refreshState, 400); });
+  const box = h("div", { class: "dev" });
+  const tog = (cls, text, key, tip) => { const b = h("button", { class: cls, title: tip || "" }, text); b.addEventListener("click", () => { c.s[key] = !c.s[key]; post({ [key]: c.s[key] }); paint(); }); return b; };
+  const bMono = tog("b-mono", "mono", "mono", "Mono: soma esquerdo e direito"), bSolo = tog("b-solo", "solo", "solo", "Solo: ouve só esta entrada (as outras ficam em silêncio nas saídas)"), bMute = tog("b-mute", "Mute", "mute", "Mute: silencia esta entrada");
+  c.paint = paint;
+  function paint() {
+    bMono.classList.toggle("on", c.s.mono); bSolo.classList.toggle("on", c.s.solo); bMute.classList.toggle("on", c.s.mute);
+    for (const b of c.routeBtns) b.classList.toggle("on", c.s.routes.includes(b.dataset.bus));
+  }
+  c.comp = makeKnob({ min: 0, max: 10, def: 0, label: "Comp", tip: "Compressor: reduz a diferença entre sons fracos e fortes (0 = desligado)", fmt: knobTxt, onchange: v => { c.s.comp = v; post({ comp: v }); } });
+  c.gate = makeKnob({ min: 0, max: 10, def: 0, label: "Gate", tip: "Gate: corta o ruído de fundo quando você não está falando (0 = desligado)", fmt: knobTxt, onchange: v => { c.s.gate = v; post({ gate: v }); } });
+  c.noise = makeKnob({ min: 0, max: 3, def: 0, label: "Denoiser", cls: "dn", int: true, fmt: v => NOISE_TXT[v], onchange: v => { c.s.noise = v; post({ noise: v }); } });
+  c.noise.el.title = NOISE_TIP;
+  c.pan = makeKnob({ min: -1, max: 1, def: 0, label: "PAN", tip: "Pan: posição do som entre esquerdo (L) e direito (R)", cls: "sm", fmt: v => v === 0 ? "C" : (v < 0 ? "L" : "R") + Math.round(Math.abs(v) * 100), onchange: v => { c.s.pan = v; post({ pan: v }); } });
+  c.eq = [["GRV", 0, "Graves"], ["MED", 1, "Médios"], ["AGD", 2, "Agudos"]].map(([n, i, nm]) => makeKnob({ min: -12, max: 12, def: 0, label: n, tip: "Equalizador de " + nm + " (−12 a +12 dB)", cls: "sm", fmt: v => (v > 0 ? "+" : "") + v.toFixed(0), onchange: v => { c.s.eq[i] = v; post({ eq: c.s.eq }); } }));
+  c.fader = makeFader({ min: -60, max: 12, def: 0, onchange: v => { c.s.gain_db = v; post({ gain_db: v }); } });
+  c.meter = makeMeter();
+  c.routeBtns = S.buses.map(b => { const x = h("button", { class: b.id.startsWith("A") ? "A" : "B", "data-bus": b.id, "aria-label": "Enviar para " + b.id, title: "Envia esta entrada para a saída " + b.id }, "▶" + b.id); x.addEventListener("click", () => { const r = new Set(c.s.routes); r.has(b.id) ? r.delete(b.id) : r.add(b.id); c.s.routes = [...r]; post({ routes: c.s.routes }); paint(); }); return x; });
+  c.status = status;
+  const fh = h("div", { class: "mix" }, h("div", { class: "routes" }, c.routeBtns), c.vname, h("div", { class: "faderbox" }, makeScale(), c.fader.el, c.meter.el));
+  c.root.append(
+    h("div", { class: "top" }, lbl, h("span", { class: "tag " + s.kind }, s.kind === "hw" ? "HW" : "VIRT")),
+    src, box, status,
+    h("div", { class: "knobs k3" }, c.comp.el, c.gate.el, c.noise.el),
+    h("div", { class: "knobs k4" }, c.pan.el, ...c.eq.map(k => k.el)),
+    fh,
+    h("div", { class: "btns" }, bMono, bSolo, bMute));
+  c.rebuildSrc = rebuildSrc; c.src = src; c.lbl = lbl;
+  rebuildSrc();
+  return c;
+}
+
+function portBox(get, set, aria, active) {
+  const auto = h("input", { type: "checkbox", "aria-label": "Porta automática", title: "Automática: o FBT Meeter usa a porta informada pelo PC que recebe. Desmarque para escolher a porta." });
+  const num = h("input", { type: "number", min: 1, max: 65535, value: get() || 6980, "aria-label": aria, title: "Porta UDP de destino (use as setas para mudar)" });
+  const sync = () => { auto.checked = !get(); num.disabled = auto.checked; num.value = auto.checked ? (active() || "") : get(); num.placeholder = auto.checked ? "auto" : ""; };
+  auto.addEventListener("change", () => { set(auto.checked ? 0 : (+num.value || 6980)); sync(); });
+  num.addEventListener("change", () => { const v = Math.min(65535, Math.max(1, +num.value || 6980)); num.value = v; set(v); });
+  sync();
+  const row = h("div", { class: "row" }, h("label", {}, "Porta"), h("label", { class: "hl", style: "gap:4px" }, auto, "auto"), num);
+  return { row, num, auto, sync };
+}
+
+function buildBus(b) {
+  const post = body => send("/api/bus/" + b.id, body);
+  const c = { s: b, root: h("div", { class: "card bus", "data-id": b.id }) };
+  const lbl = h("input", { type: "text", value: b.label, maxlength: 24, "aria-label": "Nome da saída", title: "Nome da saída (clique para renomear)" });
+  c.vname = h("div", { class: "vname" }, "Fader Gain · " + b.label);
+  lbl.addEventListener("change", () => { post({ label: lbl.value }); c.vname.textContent = "Fader Gain · " + lbl.value; });
+  const tgt = h("select", { "aria-label": "Destino", title: "Para onde vai o áudio: placa de som, rede (VBAN) ou os dois" }, h("option", { value: "device" }, "Placa de som"), h("option", { value: "vban" }, "VBAN (rede)"), h("option", { value: "both" }, "Placa + VBAN"));
+  tgt.value = b.target;
+  const box = h("div", { class: "dev" });
+  const rebuild = () => {
+    box.replaceChildren();
+    const t = c.s.target;
+    c.nm = null;
+    if (t === "device" || t === "both") {
+      const ds = devSelect("outputs", c.s.device, v => post({ device: v, ch_l: 0, ch_r: 0 }), c.s.id);
+      ds.addEventListener("change", () => setTimeout(refreshState, 600));
+      box.append(ds, h("div", { class: "row" }, h("label", {}, "L"), chSelect("L", "outputs", c.s.device, c.s.ch_l, v => post({ ch_l: v })), h("label", {}, "R"), chSelect("R", "outputs", c.s.device, c.s.ch_r, v => post({ ch_r: v }))));
+    }
+    if (t === "vban" || t === "both") {
+      const nm = h("input", { type: "text", value: c.s.vban_name || "", placeholder: "nome do stream", maxlength: 16, "aria-label": "Nome do stream VBAN", title: "Nome gerado automaticamente (PC + saída). Pode editar; o PC que recebe escolhe este nome na lista." });
+      nm.addEventListener("change", () => { c.s.vban_name = nm.value; post({ vban_name: nm.value }); });
+      c.nm = nm;
+      const pb = portBox(() => c.s.vban_port, v => { c.s.vban_port = v; post({ vban_port: v }); }, "Porta VBAN de destino", () => c.s.port_active);
+      c.portbox = pb;
+      box.append(nm, pb.row);
+    }
+  };
+  tgt.addEventListener("change", () => { c.s.target = tgt.value; rebuild(); post({ target: tgt.value }); setTimeout(refreshState, 400); });
+  const bMute = h("button", { class: "b-mute", title: "Mute: silencia esta saída" }, "Mute");
+  bMute.addEventListener("click", () => { c.s.mute = !c.s.mute; post({ mute: c.s.mute }); bMute.classList.toggle("on", c.s.mute); });
+  c.fader = makeFader({ min: -60, max: 12, def: 0, onchange: v => { c.s.gain_db = v; post({ gain_db: v }); } });
+  c.meter = makeMeter(); c.status = h("div", { class: "st" });
+  c.led = h("div", { class: "led", title: "Clipping (som estourando)" });
+  c.bMute = bMute; c.lbl = lbl; c.tgt = tgt; c.rebuild = rebuild;
+  rebuild();
+  c.root.append(
+    h("div", { class: "top" }, lbl, h("span", { class: "tag " + b.id[0] }, b.id)),
+    tgt, box, c.status,
+    h("div", { class: "mix" }, c.vname, h("div", { class: "faderbox" }, makeScale(), c.fader.el, c.meter.el)),
+    h("div", { class: "row" }, h("div", { class: "btns", style: "grid-template-columns:1fr" }, bMute), c.led));
+  return c;
+}
+
+function applyState(st, rebuildAll) {
+  S = st;
+  $("#pwr").className = "pwr " + (st.running ? "on" : "off");
+  $("#pwr").textContent = st.running ? "ÁUDIO LIGADO" : "ÁUDIO DESLIGADO";
+  const lat = $("#lat");
+  if (!lat.options.length) for (const b of st.latency_blocks) lat.append(h("option", { value: b }, `${b} (${(b / st.sample_rate * 1000).toFixed(1)} ms/bloco)`));
+  if (document.activeElement !== lat) lat.value = st.block;
+  $("#excl").checked = st.exclusive;
+  const rt = $("#rate");
+  if (!rt.options.length) { rt.append(h("option", { value: "auto" }, "Auto"), ...st.rates.map(r => h("option", { value: r }, String(r)))); }
+  if (document.activeElement !== rt) rt.value = String(st.rate_mode);
+  const ss = st.stats, vb = Object.entries(ss.vban || {}).map(([k, v]) => `${k}: ${v.lost} perdidos`).join(" · ");
+  $("#stats").innerHTML = `${st.sample_rate} Hz · Latência ≈ <b>${ss.latency_ms} ms</b> · falhas de buffer <b>${ss.underruns}</b>` + (vb ? ` · ${vb}` : "");
+  const sc = $("#strips"), bc = $("#buses");
+  if (rebuildAll) { sc.replaceChildren(); bc.replaceChildren(); cards = { strips: {}, buses: {} }; }
+  for (const s of st.strips) {
+    let c = cards.strips[s.id];
+    if (!c) { c = cards.strips[s.id] = buildStrip(s); sc.append(c.root); }
+    const prev = c.s; c.s = s;
+    if (prev.source !== s.source || prev.device !== s.device || prev.ch_l !== s.ch_l || prev.ch_r !== s.ch_r) { if (!c.root.contains(document.activeElement)) { c.src.value = s.source; c.rebuildSrc(); } }
+    if (document.activeElement !== c.lbl) c.lbl.value = s.label;
+    c.vname.textContent = s.label;
+    c.fader.set(s.gain_db);
+    c.pan.set(s.pan); s.eq.forEach((v, i) => c.eq[i].set(v));
+    if (c.nm && s.source === "vban" && document.activeElement !== c.nm) c.nm.value = s.vban_name || "";
+    if (c.snm && s.source === "both") {
+      if (document.activeElement !== c.snm) c.snm.value = s.send_name || "";
+      if (c.sportbox && document.activeElement !== c.sportbox.num) c.sportbox.sync();
+    }
+    c.comp.set(s.comp); c.gate.set(s.gate); c.noise.set(s.noise);
+    c.paint(); setStatus(c.status, s.status);
+  }
+  for (const b of st.buses) {
+    let c = cards.buses[b.id];
+    if (!c) { c = cards.buses[b.id] = buildBus(b); bc.append(c.root); }
+    const prev = c.s; c.s = b;
+    if (prev.target !== b.target || prev.device !== b.device || prev.ch_l !== b.ch_l || prev.ch_r !== b.ch_r) { if (!c.root.contains(document.activeElement)) { c.tgt.value = b.target; c.rebuild(); } }
+    if (document.activeElement !== c.lbl) c.lbl.value = b.label;
+    c.vname.textContent = "Fader Gain · " + b.label;
+    if (c.nm && b.target === "vban" && document.activeElement !== c.nm) c.nm.value = b.vban_name || "";
+    c.fader.set(b.gain_db); c.bMute.classList.toggle("on", b.mute);
+    if (c.portbox && document.activeElement !== c.portbox.num) c.portbox.sync();
+    setStatus(c.status, b.status);
+  }
+}
+let busy = false;
+async function refreshState(rebuild = false) { if (busy) return; busy = true; try { applyState(await api("/api/state"), rebuild); } catch {} finally { busy = false; } }
+async function refreshDevices() { try { DEV = await api("/api/devices"); if (DEV.error) toast("Áudio: " + DEV.error); } catch {} await refreshState(true); }
+async function refreshPresets() { try { const p = (await api("/api/presets")).presets; const sel = $("#presets"); const cur = sel.value; sel.replaceChildren(h("option", { value: "" }, p.length ? "— escolher —" : "(nenhum)"), ...p.map(n => h("option", { value: n }, n))); sel.value = p.includes(cur) ? cur : ""; } catch {} }
+
+/* ---------- diagnóstico ---------- */
+async function loadDiag(show) {
+  let d;
+  try { d = await api("/api/diagnostics"); } catch (e) { return toast("Diagnóstico: " + e.message); }
+  const probs = d.audio.problems || [];
+  $("#diagdot").hidden = probs.length === 0;
+  $("#diagbtn").title = probs.length ? probs.map(p => p.msg).join("\n") : "Mostra o que o programa enxerga do seu áudio";
+  $("#diagprob").replaceChildren(...(probs.length ? probs.map(p => h("div", { class: "prob" }, p.msg)) : [h("div", { class: "okmsg" }, "Nenhum problema encontrado na configuração de áudio.")]));
+  const a = d.audio, lines = [`FBT Meeter ${d.version} · Python ${a.python} (${a.python_bits} bits) · ${a.platform}`,
+    `sounddevice ${a.sounddevice} · PortAudio ${a.portaudio}`, `APIs de áudio: ${a.hostapis.join(", ") || "(nenhuma)"}`, "", "Dispositivos:",
+    ...a.devices.map(x => `  [${x.index}] ${x.name} (${x.api}) entrada:${x.in} saída:${x.out}`), "", "Em uso:",
+    ...Object.entries(d.io.strips).map(([k, v]) => `  ${k}: ${v.device || v.source} · chamadas=${v.calls} · abriu: ${v.using || "-"} · último sinal há ${v.signal_age_s ?? "nunca"} s · ${v.status}`),
+    ...Object.entries(d.io.buses).map(([k, v]) => `  ${k}: ${v.device || v.target} · chamadas=${v.calls} · abriu: ${v.using || "-"} · ${v.status}`),
+    "", `bloco=${d.io.block} · taxa=${d.io.sample_rate} · exclusivo=${d.io.exclusive}`];
+  $("#diagtxt").textContent = lines.join("\n");
+  if (show) $("#diag").showModal();
+}
+/* ---------- perguntas na própria página (confirm/prompt do navegador podem ser bloqueados na janela do app) ---------- */
+function ask(text, { input = false, ok = "OK", value = "" } = {}) {
+  return new Promise(resolve => {
+    const d = $("#ask"), inp = $("#askin");
+    $("#asktxt").textContent = text; inp.style.display = input ? "" : "none"; inp.value = value; $("#askyes").textContent = ok;
+    let done = false;
+    const end = v => { if (done) return; done = true; $("#askform").onsubmit = null; $("#askno").onclick = null; d.onclose = null; if (d.open) d.close(); resolve(v); };
+    $("#askform").onsubmit = e => { e.preventDefault(); end(input ? inp.value.trim() : true); };
+    $("#askno").onclick = () => end(input ? null : false);
+    d.onclose = () => end(input ? null : false);
+    d.showModal(); if (input) { inp.focus(); inp.select(); }
+  });
+}
+
+/* ---------- receptor: lista de áudios recebidos -> saída escolhida ---------- */
+let RXM = {strips: {}};
+const isA = id => /^A\d+$/.test(id);
+function rxStrip(name) { return S.strips.find(s => s.source === "vban" && s.vban_name === name); }
+function rxBus(st) { return st && S.buses.find(b => isA(b.id) && st.routes.includes(b.id)); }
+async function rxSet(name, devKey) {
+  try { applyState(await api("/api/state"), false); } catch {}
+  let st = rxStrip(name);
+  if (!devKey && !st) return;
+  if (!st) {
+    st = S.strips.find(x => x.source === "device" && !x.device);
+    if (!st) return toast("Sem entrada livre: libere uma entrada na tela principal.");
+  }
+  let bus = rxBus(st);
+  const used = id => S.strips.some(x => x.id !== st.id && x.source === "vban" && x.vban_name && x.routes.includes(id));
+  if (!bus || used(bus.id)) {
+    bus = S.buses.find(b => isA(b.id) && !b.device && !used(b.id) && b.target === "device");
+    if (!bus) return toast("Sem saída A livre: libere uma saída na tela principal.");
+  }
+  try {
+    if (!devKey) {
+      await api("/api/strip/" + st.id, { source: "device", vban_name: "", routes: ["A1"], label: st.id === "HW1" ? "Hardware 1" : st.label });
+      await api("/api/bus/" + bus.id, { device: "" });
+    } else {
+      await api("/api/strip/" + st.id, { source: "vban", vban_name: name, routes: [bus.id], mute: false, label: name.slice(0, 24) });
+      await api("/api/bus/" + bus.id, { device: devKey, target: "device", mute: false });
+      if (!S.running) await api("/api/start", {});
+    }
+  } catch (e) { toast(e.message); }
+  try { applyState(await api("/api/state"), true); } catch {}
+  renderRx(true);
+}
+function renderRx(force) {
+  const dlg = $("#rx"); if (!dlg.open || !S) return;
+  $("#rxpwr").textContent = S.running ? "Áudio ligado" : "Ligar áudio";
+  $("#rxpwr").className = "pwr " + (S.running ? "on" : "off");
+  const names = [...new Set([...STREAMS.map(x => x.name), ...S.strips.filter(x => x.source === "vban" && x.vban_name).map(x => x.vban_name)])];
+  const key = names.join("|") + "#" + S.strips.map(x => x.vban_name + x.routes).join(",") + S.buses.map(b => b.device).join(",") + DEV.outputs.length;
+  const list = $("#rxlist");
+  if (!force && (list.dataset.key === key || list.contains(document.activeElement))) { rxLive(); return; }
+  list.dataset.key = key;
+  if (!names.length) { list.replaceChildren(h("div", { class: "hint" }, "Nenhum áudio sendo recebido ainda. No outro PC, escolha “VBAN (rede)” numa saída e ligue o áudio; ele aparece aqui sozinho.")); return; }
+  list.replaceChildren(...names.map(n => {
+    const info = STREAMS.find(x => x.name === n) || {}, st = rxStrip(n), bus = rxBus(st);
+    const sel = h("select", { "aria-label": "Saída para " + n, style: "min-width:260px" }, h("option", { value: "" }, "— não redirecionar —"),
+      DEV.outputs.map(d => h("option", { value: d.key }, d.hostapi ? `${d.name} [${d.hostapi}]` : d.name)));
+    sel.value = (bus && bus.device) || "";
+    if (bus && bus.device && sel.value !== bus.device) { sel.append(h("option", { value: bus.device }, bus.device + " (ausente)")); sel.value = bus.device; }
+    sel.addEventListener("change", () => rxSet(n, sel.value || null));
+    const row = h("div", { class: "peer", style: "align-items:center;flex-wrap:wrap;gap:10px;padding:8px 0", "data-n": n },
+      h("span", { class: "rxdot" }), h("b", { style: "min-width:140px" }, n), h("span", { class: "hint", style: "min-width:120px" }, info.host || info.from || ""),
+      h("span", {}, "→"), sel, h("div", { class: "rxbar" }, h("i", {})), h("span", { class: "hint rxst" }));
+    return row;
+  }));
+  rxLive();
+}
+function rxLive() {
+  for (const row of $("#rxlist").querySelectorAll("[data-n]")) {
+    const n = row.dataset.n, info = STREAMS.find(x => x.name === n), st = rxStrip(n);
+    const on = info && info.state === "recebendo";
+    row.querySelector(".rxdot").style.background = on ? "#3ddc84" : "#6a7a86";
+    const lv = st && RXM.strips[st.id] ? Math.max(...RXM.strips[st.id]) : -90;
+    row.querySelector(".rxbar i").style.width = Math.max(0, Math.min(100, (lv + 60) / 60 * 100)) + "%";
+    row.querySelector(".rxst").textContent = !st ? (on ? "recebendo — escolha a saída" : "anunciado") : (st.status || "");
+  }
+}
+/* a aba escuta a rede sozinha (VBAN + descoberta), mesmo sem nenhuma entrada em modo VBAN */
+let rxTimer = null;
+async function rxListen() {
+  try {
+    const r = await api("/api/listen", {});
+    STREAMS = r.streams;
+    $("#rxerr").textContent = r.rx_error ? "Não consegui escutar a rede: " + r.rx_error : (r.rx_port ? "Escutando na porta UDP " + r.rx_port : "");
+  } catch {}
+  renderRx();
+}
+$("#rxbtn").addEventListener("click", async () => {
+  await refreshDevices(); $("#rx").showModal(); renderRx(true);
+  rxListen(); clearInterval(rxTimer); rxTimer = setInterval(rxListen, 3000);
+});
+$("#rx").addEventListener("close", () => { clearInterval(rxTimer); rxTimer = null; });
+$("#rxrefresh").addEventListener("click", async () => { const b = $("#rxrefresh"); b.disabled = true; await rxListen(); renderRx(true); setTimeout(() => { b.disabled = false; }, 600); });
+$("#rxclose").addEventListener("click", () => $("#rx").close());
+$("#mcbtn").addEventListener("click", async () => { try { await api("/api/macros/window", {}); } catch (e) { toast(e.message); } });
+$("#rxpwr").addEventListener("click", async () => { await send(S.running ? "/api/stop" : "/api/start", {}); setTimeout(refreshState, 400); });
+
+/* ---------- opções (iniciar com o Windows / bandeja) ---------- */
+function applyOpts(o) {
+  $("#o_auto").checked = !!o.autostart; $("#o_auto").disabled = o.autostart === null;
+  $("#o_min").checked = o.start_minimized; $("#o_tray").checked = o.tray; $("#o_tray").disabled = !o.tray_available;
+  $("#o_note").textContent = (o.autostart === null ? "Iniciar com o Windows só funciona no Windows. " : "")
+    + (o.tray_available ? "Com a bandeja ativa, o áudio continua rodando ao fechar a janela; clique no ícone para reabrir, ou use Sair." : "Bandeja indisponível: instale com  pip install pystray pillow");
+}
+async function loadMacroOpts() { try { const m = await api("/api/macros"); $("#o_mc_on").checked = m.active_on_start; $("#o_mc_show").checked = m.show_on_start; $("#o_mc_show").disabled = !m.active_on_start; } catch {} }
+async function saveMacroOpt(op, v) { try { await api("/api/macros", { op, value: v }); } catch (e) { toast(e.message); } loadMacroOpts(); }
+$("#o_mc_on").addEventListener("change", e => saveMacroOpt("active_on_start", e.target.checked));
+$("#o_mc_show").addEventListener("change", e => saveMacroOpt("show_on_start", e.target.checked));
+async function saveOpt(patch) {
+  try { applyOpts(await api("/api/settings", patch)); } catch (e) { toast(e.message); try { applyOpts(await api("/api/settings")); } catch {} }
+}
+$("#optbtn").addEventListener("click", async () => { try { applyOpts(await api("/api/settings")); } catch (e) { return toast(e.message); } await loadMacroOpts(); $("#opts").showModal(); });
+$("#optclose").addEventListener("click", () => $("#opts").close());
+$("#o_auto").addEventListener("change", e => saveOpt({ autostart: e.target.checked }));
+$("#o_min").addEventListener("change", e => saveOpt({ start_minimized: e.target.checked }));
+$("#o_tray").addEventListener("change", e => saveOpt({ tray: e.target.checked }));
+$("#o_reset").addEventListener("click", async () => {
+  if (!await ask("Restaurar TODAS as configurações para o padrão?\n\nEntradas, saídas, latência, taxa, bandeja, “iniciar com o Windows” e os Macro Botões voltam ao original e o áudio é desligado. Os presets salvos não são apagados. Isto não pode ser desfeito.", { ok: "Restaurar" })) return;
+  try { await api("/api/reset", {}); } catch (e) { return toast(e.message); }
+  await refreshState(true); try { applyOpts(await api("/api/settings")); } catch {}
+  toast("Configurações restauradas para o padrão.");
+});
+$("#o_restart").addEventListener("click", async () => { if (!await ask("Reiniciar o FBT Meeter? O áudio será interrompido por alguns segundos.", { ok: "Reiniciar" })) return; try { await api("/api/restart", {}); } catch {} document.body.textContent = "Reiniciando o FBT Meeter… esta janela vai fechar e outra abrirá."; setTimeout(() => window.close(), 1500); });
+$("#o_quit").addEventListener("click", async () => { if (!await ask("Encerrar o FBT Meeter? O áudio será interrompido.", { ok: "Encerrar" })) return; try { await api("/api/quit", {}); } catch {} document.body.textContent = "FBT Meeter encerrado. Pode fechar esta janela."; setTimeout(() => window.close(), 300); });
+$("#diagbtn").addEventListener("click", () => loadDiag(true));
+$("#diagclose").addEventListener("click", () => $("#diag").close());
+$("#diagcopy").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("#diagtxt").textContent); toast("Copiado"); } catch { const r = document.createRange(); r.selectNodeContents($("#diagtxt")); getSelection().removeAllRanges(); getSelection().addRange(r); toast("Selecione e copie (Ctrl+C)"); } });
+
+/* ---------- eventos ---------- */
+$("#pwr").addEventListener("click", async () => { await send(S.running ? "/api/stop" : "/api/start", {}); setTimeout(refreshState, 400); });
+$("#lat").addEventListener("change", async e => { await send("/api/options", { block: +e.target.value }); refreshState(); });
+$("#rate").addEventListener("change", async e => { await send("/api/options", { rate: e.target.value === "auto" ? "auto" : +e.target.value }); setTimeout(refreshState, 600); });
+$("#excl").addEventListener("change", async e => { await send("/api/options", { exclusive: e.target.checked }); setTimeout(refreshState, 500); });
+$("#refresh").addEventListener("click", async () => { await refreshDevices(); loadDiag(false); });
+$("#psave").addEventListener("click", async () => {
+  const n = await ask("Nome do preset (letras, números, espaço, _ ou -):", { input: true, ok: "Salvar", value: $("#presets").value });
+  if (!n) return;
+  try { await api("/api/save", { name: n }); toast("Preset “" + n + "” salvo."); } catch (e) { return toast(e.message); }
+  await refreshPresets(); $("#presets").value = n;
+});
+$("#pdel").addEventListener("click", async () => {
+  const n = $("#presets").value; if (!n) return toast("Escolha um preset para apagar");
+  if (!await ask("Apagar o preset “" + n + "”?\n\nNão dá para desfazer.", { ok: "Apagar" })) return;
+  try { await api("/api/delete", { name: n }); toast("Preset “" + n + "” apagado."); } catch (e) { return toast(e.message); }
+  await refreshPresets();
+});
+$("#pload").addEventListener("click", async () => { const n = $("#presets").value; if (!n) return toast("Escolha um preset"); await send("/api/load", { name: n }); await refreshState(true); });
+for (const [id, key, scr] of [["#nIn", "fbt.nIn", "#strips"], ["#nOut", "fbt.nOut", "#buses"]]) {
+  const sel = $(id), box = $(scr);
+  const v = store.get(key, sel.value); if ([...sel.options].some(o => o.value === v)) sel.value = v;
+  const apply = () => { box.style.setProperty("--n", sel.value); store.set(key, sel.value); };
+  sel.addEventListener("change", apply); apply();
+}
+document.querySelectorAll(".nav").forEach(b => b.addEventListener("click", () => {
+  const box = b.dataset.s === "in" ? $("#strips") : $("#buses"), c = box.firstElementChild;
+  if (c) box.scrollBy({ left: +b.dataset.d * (c.getBoundingClientRect().width + 8), behavior: "smooth" });
+}));
+
+/* ---------- laços ---------- */
+let fails = 0;
+async function meters() {
+  try {
+    const m = await api("/api/meters"); RXM = m;
+    for (const [id, db] of Object.entries(m.strips)) { const c = cards.strips[id]; if (c) { c.meter.set(db); c.meter.el.classList.toggle("dim", !!m.muted?.[id]); } }
+    for (const [id, o] of Object.entries(m.buses)) { const c = cards.buses[id]; if (c) { c.meter.set(o.db); c.meter.el.classList.toggle("dim", !!m.muted?.[id]); c.led.classList.toggle("on", o.clip); } }
+  } catch {}
+}
+setInterval(meters, 70);
+setInterval(refreshState, 1500);
+setInterval(async () => {
+  try {
+    STREAMS = (await api("/api/streams")).streams;
+    renderRx();
+    for (const c of Object.values(cards.strips)) if (c.pick && document.activeElement !== c.pick) fillStreams(c.pick, c.s.vban_name);
+  } catch {}
+}, 1500);
+setInterval(async () => {
+  try {
+    const r = await api("/api/peers"), p = r.peers, me = r.self || {}, el = $("#peers");
+    const mine = h("div", { class: "peer" }, h("b", {}, "Este PC"), h("span", { class: "hint" }, `${me.host || ""} · IP ${me.ip || "?"}`),
+      h("span", {}, me.rx_port ? `recebe na porta UDP ${me.rx_port}` : "não está recebendo") , me.discovery_port ? h("span", { class: "hint" }, `descoberta ${me.discovery_port}`) : "");
+    const others = p.length ? p.map(x => h("div", { class: "peer" }, h("b", {}, x.host || x.ip), h("span", { class: "hint" }, x.ip + (x.port ? ":" + x.port : "")),
+      h("span", {}, (x.sends && x.sends.length ? "envia: " + x.sends.join(", ") : "") + (x.streams.length ? " · ouve: " + x.streams.join(", ") : "")))) : [h("div", { class: "hint" }, "Nenhum outro PC com FBT Meeter na rede.")];
+    el.className = "";
+    el.replaceChildren(mine, ...others);
+  } catch {}
+}, 2000);
+setInterval(async () => {
+  try { await api("/api/ping", {}); fails = 0; $("#lost").classList.remove("show"); }
+  catch { if (++fails >= 3) $("#lost").classList.add("show"); }
+}, 4000);
+addEventListener("pagehide", () => { try { fetch("/api/bye", { method: "POST", keepalive: true, headers: { "X-FBT": "1", "Content-Type": "application/json" }, body: "{}" }); } catch {} });
+api("/api/ping", {}).catch(() => {});
+(async () => { await refreshPresets(); await refreshDevices(); loadDiag(false); })();
+</script>
+</body>
+</html>

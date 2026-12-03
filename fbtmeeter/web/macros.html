@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBT Macro Botões</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<style>
+:root{--bg:#1b2227;--panel:#26323a;--panel2:#2f3d46;--edge:#43545f;--text:#dfe8ec;--dim:#8da0aa;--teal:#3fb6c4;--green:#5ddc72;--red:#ff5a4f;--blue:#4aa8e8;--fader:#10161a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.3 "Segoe UI",system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+select,input[type=text],input[type=number]{background:var(--fader);border:1px solid var(--edge);border-radius:4px;padding:4px 6px;min-width:0}
+select:focus,input:focus,button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+button{background:var(--panel2);border:1px solid var(--edge);border-radius:5px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:var(--teal)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;background:linear-gradient(#34444e,#222d34);border-bottom:1px solid #111}
+.logo{font-weight:800;font-size:15px}.logo b{color:var(--teal)}
+.sp{flex:1}
+label.hl{display:flex;align-items:center;gap:5px;color:var(--dim);font-size:12px}
+main{padding:12px;overflow:auto;height:calc(100% - 52px)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.mb{min-height:78px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px;border-radius:8px;background:var(--cbg,var(--panel));border:2px solid var(--cbc,var(--edge));font-weight:600;font-size:14px;text-align:center;word-break:break-word;transition:background .12s,box-shadow .12s}
+@keyframes flash{0%{transform:scale(.92);filter:brightness(2.2)}60%{transform:scale(1.03);filter:brightness(1.4)}100%{transform:none;filter:none}}
+.mb.flash{animation:flash .38s ease-out}
+.mb small{font-weight:400;color:var(--dim);font-size:11px}
+.mb.on{border-color:var(--red);box-shadow:0 0 0 2px var(--red)}
+.mb.live{border-color:var(--green);box-shadow:0 0 0 2px var(--green)}
+.mb.plain.on{background:#4a2323}
+.mb.plain.live{background:#1c4a2d}
+.mb{position:relative}
+.mb .n{position:absolute;top:4px;left:7px;font-size:11px;font-weight:700;color:var(--dim)}
+.fav{position:absolute;top:2px;right:5px;font-size:16px;line-height:1;cursor:pointer;color:var(--dim);padding:2px 3px}
+.fav:hover{color:#f1c40f}.fav.on{color:#f1c40f}
+.sw{width:24px;height:24px;padding:0;border-radius:50%;border:2px solid var(--edge)}
+.mb.err small.e{color:#ff8a80}
+.mb.edit{border-style:dashed}
+.hint{color:var(--dim);font-size:12px}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:8px;width:min(560px,94vw);max-height:90vh;padding:12px;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0}
+.act{border:1px solid var(--edge);border-radius:6px;padding:6px;margin:6px 0;background:#202b32}
+.act .row{margin:3px 0}
+#toast{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#101820;border:1px solid var(--edge);border-radius:6px;padding:6px 12px;display:none;max-width:90vw}
+#err{color:#ff8a80;font-size:12px;min-height:16px}
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">FBT <b>Macro Botões</b></span><span class="sp"></span>
+  <label class="hl" title="Liga/desliga os atalhos de teclado dos macros (funcionam mesmo com esta janela em segundo plano)"><input type="checkbox" id="active"> Macros ativados</label>
+  <button id="edit">Editar</button><button id="add">+ Novo botão</button><button id="panelbtn" title="Abre o painel minimalista: uma janelinha sempre à frente só com os botões favoritos (★)">★ Painel mini</button>
+</header>
+<header style="padding:4px 12px;background:#202b32;font-size:12px">
+  <label class="hl" title="Ao abrir o FBT Meeter, os atalhos dos macros já ficam ativados"><input type="checkbox" id="onstart"> Iniciar ativados</label>
+  <label class="hl" title="Desmarcado = invisível: os atalhos funcionam, mas esta janela não abre (nada na barra de tarefas). Para abrir depois: botão Macros do FBT Meeter ou ícone da bandeja."><input type="checkbox" id="showstart"> Abrir esta janela ao iniciar (visível)</label>
+</header>
+<main>
+  <div id="warn" class="hint" style="margin-bottom:8px"></div>
+  <div id="off" style="display:none;margin-bottom:10px;padding:8px;border:1px solid var(--red);border-radius:6px;background:#3a2020">
+    Os atalhos de teclado estão <b>desligados</b>. <button id="turnon" type="button">Ligar atalhos</button></div>
+  <div id="grid"></div>
+  <div id="empty" class="hint" style="display:none">Nenhum botão ainda. Clique em “+ Novo botão”.</div>
+</main>
+<dialog id="dlg">
+  <div class="row"><b>Botão</b><span class="sp"></span><button id="dclose" type="button">Fechar</button></div>
+  <div class="row"><label>Nome <input type="text" id="dname" maxlength="24" style="width:200px"></label>
+    <label>Atalho <input type="text" id="dkey" readonly placeholder="clique e pressione as teclas" style="width:210px"></label>
+    <button id="dkeyclear" type="button">Limpar</button></div>
+  <div class="row"><label class="hl">Cor <input type="color" id="dcolor" value="#2f3d46" style="width:40px;height:26px;padding:0"></label>
+    <span id="swatches" class="row" style="margin:0"></span><button id="dcolorclear" type="button">Cor padrão</button></div>
+  <div class="row"><label class="hl" title="Favorito: o botão vai direto para o painel minimalista"><input type="checkbox" id="dfav"> ★ Favorito (mostrar no painel minimalista)</label></div>
+  <div id="dkeyerr" class="hint"></div>
+  <div class="row"><b>Ações</b><span class="hint">(executadas em ordem)</span></div>
+  <div id="acts"></div>
+  <div class="row"><button id="aadd" type="button">+ Ação</button><span class="sp"></span>
+    <button id="dtest" type="button">Testar</button><button id="ddel" type="button">Excluir botão</button><button id="dsave" type="button">Salvar</button></div>
+  <div id="err"></div>
+</dialog>
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v); }
+  for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+};
+let toastT;
+function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = "none", 3500); }
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "X-FBT": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt); const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText); return j;
+}
+let M = { buttons: [], strips: [], buses: [] }, DEV = { inputs: [], outputs: [] }, editMode = false, cur = null; // cur = botão em edição (cópia)
+
+const TYPES = [["mute", "Mutar / desmutar"], ["volume", "Volume (aumentar, diminuir, definir)"], ["route", "Ligar / desligar saída (A1–A7, B1–B5)"],
+  ["device", "Escolher dispositivo de entrada/saída"], ["sound", "Tocar / parar áudio do PC numa saída"], ["restart", "Reiniciar o programa"]];
+const MODE3 = [["toggle", "alternar"], ["on", "ligar / mutar"], ["off", "desligar / desmutar"]];
+
+const els = new Map();   // id -> botão (atualizado no lugar, para não perder cliques nem animações)
+let lastRan = {}, firstRender = true;
+function flash(el) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+function render() {
+  $("#active").checked = !!M.active; $("#onstart").checked = !!M.active_on_start; $("#showstart").checked = !!M.show_on_start;
+  $("#warn").textContent = M.hotkeys_available ? "" : "Atalhos de teclado globais só funcionam no Windows. Os botões continuam funcionando com o clique.";
+  $("#off").style.display = (M.hotkeys_available && !M.active && M.buttons.some(b => b.hotkey)) ? "block" : "none";
+  $("#empty").style.display = M.buttons.length ? "none" : "block";
+  const g = $("#grid"), ids = new Set(M.buttons.map(b => b.id));
+  for (const [id, el] of els) if (!ids.has(id)) { el.remove(); els.delete(id); }
+  M.buttons.forEach((b, i) => {
+    let el = els.get(b.id);
+    if (!el) {
+      el = h("button", { type: "button", "data-id": b.id }, h("span", { class: "n" }), h("span", { class: "fav", role: "button", title: "Favorito: mostrar no painel minimalista" }), h("span", { class: "t" }), h("small", {}));
+      el.addEventListener("click", () => { const cb = M.buttons.find(x => x.id === b.id); if (!cb) return; if (editMode) openEditor(cb); else { flash(el); run(cb); } });
+      el.addEventListener("contextmenu", e => { e.preventDefault(); const cb = M.buttons.find(x => x.id === b.id); if (cb) openEditor(cb); });   // botão direito = editar
+      el.querySelector(".fav").addEventListener("click", e => { e.stopPropagation(); toggleFav(b.id); });
+      el.addEventListener("animationend", () => el.classList.remove("flash"));
+      els.set(b.id, el);
+    }
+    const state = b.state === true ? (b.actions[0]?.type === "sound" ? " live" : " on") : "";
+    el.className = "mb" + (b.color ? "" : " plain") + state + (editMode ? " edit" : "") + (el.classList.contains("flash") ? " flash" : "");
+    if (b.color) { el.style.setProperty("--cbg", b.color + "55"); el.style.setProperty("--cbc", b.color); } else { el.style.removeProperty("--cbg"); el.style.removeProperty("--cbc"); }
+    el.title = b.hotkey_error || "";
+    el.querySelector(".n").textContent = i + 1;
+    const fav = el.querySelector(".fav"), isFav = (M.panel || []).includes(b.id);
+    fav.textContent = isFav ? "★" : "☆"; fav.classList.toggle("on", isFav); fav.title = isFav ? "No painel minimalista (clique para tirar)" : "Favorito: clique para colocar no painel minimalista";
+    el.querySelector(".t").textContent = b.label;
+    const sm = el.querySelector("small");
+    sm.textContent = b.hotkey ? b.hotkey + (b.hotkey_error ? " ⚠" : (b.hotkey_on ? " ✓" : " (desligado)")) : "";
+    sm.className = b.hotkey_error ? "e" : "";
+    if (g.children[i] !== el) g.insertBefore(el, g.children[i] || null);
+    if (!firstRender && (lastRan[b.id] ?? 0) !== b.ran && !el.classList.contains("flash")) flash(el);   // acionado por atalho ou por outra janela
+    lastRan[b.id] = b.ran;
+  });
+  firstRender = false;
+}
+async function refresh() { try { M = await api("/api/macros"); if (!$("#dlg").open) render(); else { M.buttons = M.buttons; } } catch {} }
+async function run(b) { try { const r = await api("/api/macros/run", { id: b.id }); toast(`${b.label}: ${r.result}`); } catch (e) { toast(e.message); } await refresh(); }
+
+/* ---------- editor ---------- */
+const selOf = (opts, val, on) => { const s = h("select", {}, opts.map(([v, t]) => h("option", { value: v }, t))); s.value = val; s.addEventListener("change", () => on(s.value)); return s; };
+const idOpts = target => target === "bus" ? M.buses.map(b => [b.id, b.label === b.id ? b.id : `${b.id} · ${b.label}`]) : M.strips.map(s => [s.id, `${s.id} · ${s.label}`]);
+const TGT = [["strip", "Entrada"], ["bus", "Saída"]];
+function actRow(a, i) {
+  const box = h("div", { class: "act" });
+  const draw = () => {
+    box.replaceChildren();
+    const head = h("div", { class: "row" }, selOf(TYPES, a.type, v => { Object.keys(a).forEach(k => delete a[k]); Object.assign(a, defaults(v)); draw(); }), h("span", { class: "sp" }));
+    const del = h("button", { type: "button", title: "Remover ação" }, "✕"); del.addEventListener("click", () => { cur.actions.splice(i, 1); drawActs(); });
+    head.append(del); box.append(head);
+    const row = h("div", { class: "row" });
+    if (a.type === "mute") row.append(selOf(TGT, a.target, v => { a.target = v; a.id = idOpts(v)[0][0]; draw(); }), selOf(idOpts(a.target), a.id, v => a.id = v), selOf(MODE3, a.mode, v => a.mode = v));
+    else if (a.type === "volume") {
+      const num = h("input", { type: "number", step: "0.5", value: a.value, style: "width:80px", title: "dB" }); num.addEventListener("input", () => a.value = parseFloat(num.value));
+      row.append(selOf(TGT, a.target, v => { a.target = v; a.id = idOpts(v)[0][0]; draw(); }), selOf(idOpts(a.target), a.id, v => a.id = v),
+        selOf([["step", "somar (use negativo para diminuir)"], ["set", "definir para"]], a.mode, v => a.mode = v), num, h("span", { class: "hint" }, "dB"));
+    } else if (a.type === "route") row.append(selOf(idOpts("strip"), a.strip, v => a.strip = v), h("span", {}, "→"), selOf(idOpts("bus"), a.bus, v => a.bus = v), selOf(MODE3, a.mode, v => a.mode = v));
+    else if (a.type === "device") {
+      const list = a.target === "bus" ? DEV.outputs : DEV.inputs;
+      row.append(selOf(TGT, a.target, v => { a.target = v; a.id = idOpts(v)[0][0]; a.device = ""; draw(); }), selOf(idOpts(a.target), a.id, v => a.id = v),
+        selOf([["", "— nenhum —"], ...list.map(d => [d.key, d.hostapi ? `${d.name} [${d.hostapi}]` : d.name])], a.device, v => a.device = v));
+    } else if (a.type === "sound") {
+      const path = h("input", { type: "text", value: a.path, placeholder: "C:\\caminho\\som.wav", style: "flex:1;min-width:200px" }); path.addEventListener("input", () => a.path = path.value);
+      const pick = h("button", { type: "button" }, "Escolher…"); pick.addEventListener("click", async () => { try { const r = await api("/api/macros/pick", {}); if (r.path) { a.path = r.path; path.value = r.path; } } catch (e) { toast(e.message); } });
+      const gain = h("input", { type: "number", step: "1", value: a.gain_db, style: "width:70px" }); gain.addEventListener("input", () => a.gain_db = parseFloat(gain.value) || 0);
+      const loop = h("input", { type: "checkbox" }); loop.checked = a.loop; loop.addEventListener("change", () => a.loop = loop.checked);
+      row.append(selOf([["toggle", "tocar / parar"], ["play", "só tocar"], ["stop", "só parar"]], a.mode, v => a.mode = v), selOf([...idOpts("bus").map(([k, t]) => [k, "Saída " + t]), ...idOpts("strip").map(([k, t]) => [k, "Entrada " + t + " (vai para as saídas ligadas nela)"])], a.bus, v => a.bus = v));
+      box.append(row, h("div", { class: "row" }, path, pick), h("div", { class: "row" }, h("label", { class: "hl" }, "Ganho ", gain, " dB"), h("label", { class: "hl" }, loop, " repetir"),
+        h("span", { class: "hint" }, "Saída: toca direto nela. Entrada: toca junto com ela, em todas as saídas ligadas (ex.: B1) — como o Soundpad. A saída precisa de um dispositivo.")));
+      return;
+    } else row.append(h("span", { class: "hint" }, "Fecha e abre o programa de novo."));
+    box.append(row);
+  };
+  draw(); return box;
+}
+function defaults(t) {
+  const s0 = M.strips[0]?.id || "HW1", b0 = M.buses[0]?.id || "A1";
+  return ({ mute: { type: "mute", target: "strip", id: s0, mode: "toggle" }, volume: { type: "volume", target: "strip", id: s0, mode: "step", value: 2 },
+    route: { type: "route", strip: s0, bus: b0, mode: "toggle" }, device: { type: "device", target: "strip", id: s0, device: "" },
+    sound: { type: "sound", mode: "toggle", path: "", bus: b0, gain_db: 0, loop: false }, restart: { type: "restart" } })[t];
+}
+function drawActs() { const c = $("#acts"); c.replaceChildren(...cur.actions.map(actRow)); if (!cur.actions.length) c.append(h("div", { class: "hint" }, "Sem ações. Clique em “+ Ação”.")); }
+async function openEditor(b) {
+  await ready;
+  cur = JSON.parse(JSON.stringify(b)); cur.color = cur.color || ""; $("#dname").value = cur.label; $("#dcolor").value = cur.color || "#2f3d46"; $("#dkey").value = cur.hotkey || ""; $("#dkeyerr").textContent = b.hotkey_error || ""; $("#err").textContent = ""; $("#dfav").checked = !!b.id && (M.panel || []).includes(b.id);
+  $("#ddel").style.display = M.buttons.some(x => x.id === cur.id) ? "" : "none";
+  drawActs(); $("#dlg").showModal();
+}
+$("#add").addEventListener("click", async () => { await ready; editMode = true; $("#edit").textContent = "Pronto"; openEditor({ id: "", label: "Novo botão", hotkey: "", actions: [defaults("mute")] }); });
+$("#aadd").addEventListener("click", () => { cur.actions.push(defaults("mute")); drawActs(); });
+const PALETTE = ["#e74c3c", "#e67e22", "#f1c40f", "#2ecc71", "#1abc9c", "#3498db", "#9b59b6", "#e91e8c", "#95a5a6"];
+for (const c of PALETTE) { const sw = h("button", { type: "button", class: "sw", title: c }); sw.style.background = c; sw.addEventListener("click", () => { cur.color = c; $("#dcolor").value = c; }); $("#swatches").append(sw); }
+$("#dcolor").addEventListener("input", e => { cur.color = e.target.value; });
+$("#dcolorclear").addEventListener("click", () => { cur.color = ""; $("#dcolor").value = "#2f3d46"; });
+$("#dclose").addEventListener("click", () => $("#dlg").close());
+$("#dlg").addEventListener("close", () => { cur = null; render(); });
+$("#edit").addEventListener("click", () => { editMode = !editMode; $("#edit").textContent = editMode ? "Pronto" : "Editar"; render(); });
+const keep = b => ({ id: b.id, label: b.label, hotkey: b.hotkey, color: b.color || "", actions: b.actions });
+async function saveAll(list) { M = await api("/api/macros", { op: "buttons", value: list }); }
+async function applyFav(wasId) {   // ★ Favorito: entra (no fim) ou sai do painel minimalista
+  const id = wasId || (M.buttons.length ? M.buttons[M.buttons.length - 1].id : "");
+  if (!id) return;
+  const cur0 = M.panel || [], has = cur0.includes(id), want = $("#dfav").checked;
+  if (want === has) return;
+  M = await api("/api/macros", { op: "panel", value: want ? [...cur0, id] : cur0.filter(x => x !== id) });
+}
+$("#dsave").addEventListener("click", async () => {
+  cur.label = $("#dname").value.trim() || "Botão"; cur.hotkey = $("#dkey").value.trim();
+  const list = M.buttons.map(keep);
+  const i = list.findIndex(b => b.id === cur.id);
+  if (i >= 0) list[i] = cur; else list.push(cur);
+  try {
+    const hadId = i >= 0 ? cur.id : "";
+    await saveAll(list); await applyFav(hadId); $("#dlg").close();
+    if (cur && cur.hotkey && !M.active && M.hotkeys_available) { M = await api("/api/macros", { op: "active", value: true }); toast("Atalhos ligados."); render(); }
+  } catch (e) { $("#err").textContent = e.message; }
+});
+$("#ddel").addEventListener("click", async () => {
+  if (!confirmDel) { confirmDel = true; $("#ddel").textContent = "Clique de novo para excluir"; setTimeout(() => { confirmDel = false; $("#ddel").textContent = "Excluir botão"; }, 3000); return; }
+  confirmDel = false; $("#ddel").textContent = "Excluir botão";
+  try { await saveAll(M.buttons.filter(b => b.id !== cur.id).map(keep)); $("#dlg").close(); } catch (e) { $("#err").textContent = e.message; }
+});
+let confirmDel = false;
+$("#dtest").addEventListener("click", async () => {   // salva e executa
+  cur.label = $("#dname").value.trim() || "Botão"; cur.hotkey = $("#dkey").value.trim();
+  const list = M.buttons.map(keep);
+  const i = list.findIndex(b => b.id === cur.id); if (i >= 0) list[i] = cur; else list.push(cur);
+  try { await saveAll(list); const b = M.buttons[i >= 0 ? i : M.buttons.length - 1]; cur.id = b.id; const r = await api("/api/macros/run", { id: b.id }); $("#err").textContent = ""; toast(r.result); } catch (e) { $("#err").textContent = e.message; }
+});
+
+/* ---------- painel minimalista / favoritos ---------- */
+async function toggleFav(id) {   // ☆ no botão: entra/sai do painel mini
+  const p = M.panel || [];
+  try { M = await api("/api/macros", { op: "panel", value: p.includes(id) ? p.filter(x => x !== id) : [...p, id] }); } catch (e) { toast(e.message); }
+  render();
+}
+$("#panelbtn").addEventListener("click", async () => {
+  await ready; await refresh();
+  if (!(M.panel || []).length) return toast("Nenhum favorito ainda: clique na estrela ☆ dos botões que quer no painel.");
+  try { await api("/api/macros/mini", {}); } catch (e) { toast(e.message); }
+});
+
+/* ---------- gravar atalho ---------- */
+const CODE = { Space: "Space", Enter: "Enter", Escape: "Esc", Tab: "Tab", Insert: "Insert", Delete: "Delete", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
+  ArrowLeft: "Left", ArrowUp: "Up", ArrowRight: "Right", ArrowDown: "Down", Minus: "-", Equal: "=", Comma: ",", Period: ".", Semicolon: ";", Slash: "/", BracketLeft: "[", BracketRight: "]",
+  Quote: "'", Backslash: "\\", Backquote: "`", NumpadMultiply: "Num*", NumpadAdd: "Num+", NumpadSubtract: "Num-", NumpadDecimal: "Num.", NumpadDivide: "Num/", Pause: "Pause", PrintScreen: "PrintScreen" };
+function keyName(c) {
+  if (/^Key[A-Z]$/.test(c)) return c.slice(3); if (/^Digit\d$/.test(c)) return c.slice(5); if (/^F\d{1,2}$/.test(c)) return c;
+  if (/^Numpad\d$/.test(c)) return "Num" + c.slice(6); return CODE[c] || null;
+}
+$("#dkey").addEventListener("keydown", e => {
+  e.preventDefault();
+  if (["ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight"].includes(e.code)) return;
+  if (e.code === "Backspace" && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.target.value = ""; return; }
+  const k = keyName(e.code); if (!k) { $("#dkeyerr").textContent = "Tecla não suportada: " + e.code; return; }
+  e.target.value = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", k].filter(Boolean).join("+"); $("#dkeyerr").textContent = "";
+});
+$("#dkeyclear").addEventListener("click", () => { $("#dkey").value = ""; });
+
+$("#turnon").addEventListener("click", async () => { try { M = await api("/api/macros", { op: "active", value: true }); render(); } catch (er) { toast(er.message); } });
+/* se o Windows não registrou o atalho (ou fora do Windows), vale ao menos com esta janela em foco */
+document.addEventListener("keydown", e => {
+  if ($("#dlg").open || e.repeat) return;
+  const k = keyName(e.code); if (!k) return;
+  const combo = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", k].filter(Boolean).join("+");
+  const b = M.buttons.find(x => x.hotkey === combo && !x.hotkey_on);
+  if (b) { e.preventDefault(); run(b); }
+});
+$("#showstart").addEventListener("change", async e => { try { M = await api("/api/macros", { op: "show_on_start", value: e.target.checked }); render(); } catch (er) { toast(er.message); } });
+$("#active").addEventListener("change", async e => { try { M = await api("/api/macros", { op: "active", value: e.target.checked }); render(); } catch (er) { toast(er.message); } });
+$("#onstart").addEventListener("change", async e => { try { M = await api("/api/macros", { op: "active_on_start", value: e.target.checked }); render(); } catch (er) { toast(er.message); } });
+
+const ready = (async () => { try { DEV = await api("/api/devices"); } catch {} await refresh(); })();
+setInterval(refresh, 400);   // estado dos botões (mudo, rota, áudio) e piscadas dos atalhos em quase tempo real
+api("/api/ping", {}).catch(() => {});   // avisa já ao abrir (cancela um "bye" de outra janela)
+setInterval(() => { api("/api/ping", {}).catch(() => {}); }, 4000);   // mantém o programa aberto enquanto esta janela existe
+addEventListener("pagehide", () => { try { fetch("/api/bye", { method: "POST", keepalive: true, headers: { "X-FBT": "1", "Content-Type": "application/json" }, body: "{}" }); } catch {} });
+</script>
+</body>
+</html>

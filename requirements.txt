@@ -1,0 +1,6 @@
+numpy>=1.24
+scipy>=1.10
+sounddevice>=0.5.1
+pystray>=0.19
+pillow>=10
+soundfile>=0.12

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FBT Mini Painel</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<style>
+:root{--bg:#1b2227;--panel:#26323a;--panel2:#2f3d46;--edge:#43545f;--text:#dfe8ec;--dim:#8da0aa;--teal:#3fb6c4;--green:#5ddc72;--red:#ff5a4f;--blue:#4aa8e8}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/1.25 "Segoe UI",system-ui,sans-serif;user-select:none}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--edge);border-radius:5px;cursor:pointer}
+button:hover{border-color:var(--teal)}
+header{display:none;align-items:center;gap:6px;padding:4px 6px;background:#202b32;border-bottom:1px solid #111}
+header.show{display:flex}
+header .sp{flex:1}
+header button{padding:2px 8px;font-size:12px}
+main{padding:6px;height:100%;overflow:auto}
+header.show+main{height:calc(100% - 31px)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+.mb{position:relative;min-height:56px;display:flex;align-items:center;justify-content:center;padding:14px 4px 6px;border-radius:7px;background:var(--cbg,var(--panel));border:2px solid var(--cbc,var(--edge));font-weight:600;text-align:center;word-break:break-word}
+.mb .k{position:absolute;top:1px;left:50%;transform:translateX(-50%);font-size:8px;line-height:11px;font-weight:600;color:#000;background:rgba(255,255,255,.72);border-radius:3px;padding:0 3px;white-space:nowrap;max-width:90%;overflow:hidden;pointer-events:none}
+.mb .n{position:absolute;top:2px;left:5px;font-size:10px;color:var(--dim);font-weight:700}
+.mb.on{border-color:var(--red);box-shadow:0 0 0 2px var(--red)}
+.mb.live{border-color:var(--green);box-shadow:0 0 0 2px var(--green)}
+.mb.plain.on{background:#4a2323}.mb.plain.live{background:#1c4a2d}
+@keyframes flash{0%{transform:scale(.92);filter:brightness(2.2)}60%{transform:scale(1.03);filter:brightness(1.4)}100%{transform:none;filter:none}}
+.mb.flash{animation:flash .38s ease-out}
+.mb.org{border-style:dashed;cursor:grab}
+.mb.drag{opacity:.4}
+.mb.over{outline:2px solid var(--teal)}
+.mb .x{position:absolute;top:1px;right:2px;padding:0 5px;font-size:11px;line-height:16px;display:none}
+.mb.org .x{display:block}
+#empty{color:var(--dim);padding:8px;display:none}
+#toast{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);background:#101820;border:1px solid var(--edge);border-radius:6px;padding:4px 10px;display:none;max-width:94vw;font-size:12px}
+</style>
+</head>
+<body>
+<header><span style="font-weight:700;color:var(--teal)">Painel</span><span class="sp"></span>
+  <button id="org" title="Arraste os botões para mudar a ordem; ✕ tira o botão do painel">Organizar</button>
+  <button id="cfg" title="Escolher os botões do painel: abre o FBT Macro Botões (clique na estrela ☆ do botão)">⚙</button></header>
+<main><div id="grid"></div>
+<div id="empty">Nenhum botão no painel. Clique em ⚙ e, na janela dos macros, clique na estrela ☆ dos botões que quer aqui.</div></main>
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "class") e.className = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v); }
+  for (const c of kids.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+};
+let toastT;
+function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = "none", 2500); }
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "X-FBT": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, opt); const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText); return j;
+}
+let M = { buttons: [], panel: [] }, org = false, dragId = null, lastRan = {}, first = true;
+const els = new Map();
+function flash(el) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
+async function savePanel(ids) { try { M = await api("/api/macros", { op: "panel", value: ids }); } catch (e) { toast(e.message); } render(); }
+function render() {
+  const items = M.panel.map(id => M.buttons.find(b => b.id === id)).filter(Boolean), g = $("#grid");
+  $("#empty").style.display = items.length ? "none" : "block";
+  const ids = new Set(items.map(b => b.id));
+  for (const [id, el] of els) if (!ids.has(id)) { el.remove(); els.delete(id); }
+  items.forEach((b, i) => {
+    let el = els.get(b.id);
+    if (!el) {
+      el = h("div", { class: "mb", role: "button", tabindex: "0", "data-id": b.id }, h("span", { class: "n" }), h("span", { class: "k" }), h("span", { class: "t" }), h("button", { class: "x", type: "button", title: "Tirar do painel" }, "✕"));
+      el.addEventListener("click", async e => {
+        if (org) return;
+        flash(el);
+        try { const r = await api("/api/macros/run", { id: b.id }); toast(`${b.label}: ${r.result}`); } catch (er) { toast(er.message); }
+        refresh();
+      });
+      el.addEventListener("animationend", () => el.classList.remove("flash"));
+      el.querySelector(".x").addEventListener("click", e => { e.stopPropagation(); savePanel(M.panel.filter(x => x !== b.id)); });
+      el.addEventListener("dragstart", e => { dragId = b.id; el.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", b.id); });
+      el.addEventListener("dragend", () => { dragId = null; el.classList.remove("drag"); for (const x of els.values()) x.classList.remove("over"); });
+      el.addEventListener("dragover", e => { if (org && dragId && dragId !== b.id) { e.preventDefault(); el.classList.add("over"); } });
+      el.addEventListener("dragleave", () => el.classList.remove("over"));
+      el.addEventListener("drop", e => {
+        e.preventDefault(); el.classList.remove("over");
+        if (!org || !dragId || dragId === b.id) return;
+        const list = M.panel.filter(x => x !== dragId); list.splice(list.indexOf(b.id), 0, dragId); savePanel(list);   // solta antes do botão alvo
+      });
+      els.set(b.id, el);
+    }
+    const state = b.state === true ? (b.actions[0]?.type === "sound" ? " live" : " on") : "";
+    el.className = "mb" + (b.color ? "" : " plain") + state + (org ? " org" : "") + (el.classList.contains("flash") ? " flash" : "") + (dragId === b.id ? " drag" : "");
+    el.draggable = org;
+    if (b.color) { el.style.setProperty("--cbg", b.color + "55"); el.style.setProperty("--cbc", b.color); } else { el.style.removeProperty("--cbg"); el.style.removeProperty("--cbc"); }
+    el.querySelector(".k").textContent = b.hotkey || "";
+    el.querySelector(".k").style.display = b.hotkey ? "" : "none";
+    el.querySelector(".n").textContent = M.buttons.indexOf(b) + 1;
+    el.querySelector(".t").textContent = b.label;
+    if (g.children[i] !== el) g.insertBefore(el, g.children[i] || null);
+    if (!first && (lastRan[b.id] ?? 0) !== b.ran && !el.classList.contains("flash")) flash(el);   // acionado por atalho ou por outra janela
+    lastRan[b.id] = b.ran;
+  });
+  first = false;
+}
+async function refresh() { try { M = await api("/api/macros"); applySize(); if (!dragId) render(); } catch {} }
+$("#org").addEventListener("click", () => { org = !org; $("#org").textContent = org ? "Pronto" : "Organizar"; render(); });
+$("#cfg").addEventListener("click", () => api("/api/macros/window", {}).catch(() => {}));
+// botão direito: mostra/oculta os controles (Organizar e ⚙)
+document.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  const hd = $("header"), on = !hd.classList.contains("show");
+  hd.classList.toggle("show", on);
+  if (!on && org) { org = false; $("#org").textContent = "Organizar"; render(); }
+});
+// lembra o tamanho da janela (só quando o usuário mexe nele)
+let sizeT, loadedAt = Date.now();
+// ao abrir: aplica o tamanho lembrado (ou o que cabe nos botões). O navegador pode ignorar o tamanho de partida.
+let sized = false;
+function applySize() {
+  if (sized || !M.panel) return;
+  sized = true;
+  let w, h;
+  if (M.mini_size) [w, h] = M.mini_size;
+  else {
+    const n = Math.max(1, M.panel.length), cols = Math.min(n, 4), rows = Math.ceil(n / cols);
+    w = cols * 96 + (cols - 1) * 6 + 12 + (outerWidth - innerWidth); h = rows * 62 + (rows - 1) * 6 + 12 + (outerHeight - innerHeight);
+  }
+  if (Math.abs(outerWidth - w) > 3 || Math.abs(outerHeight - h) > 3) { try { resizeTo(w, h); } catch {} }
+  loadedAt = Date.now();
+}
+addEventListener("resize", () => {
+  if (Date.now() - loadedAt < 2000) return;
+  clearTimeout(sizeT);
+  sizeT = setTimeout(() => api("/api/macros", { op: "mini_size", w: outerWidth, h: outerHeight }).catch(() => {}), 600);
+});
+refresh(); setInterval(refresh, 400);
+api("/api/ping", {}).catch(() => {});   // avisa já ao abrir (cancela um "bye" de outra janela)
+setInterval(() => { api("/api/ping", {}).catch(() => {}); }, 4000);
+addEventListener("pagehide", () => { try { fetch("/api/bye", { method: "POST", keepalive: true, headers: { "X-FBT": "1", "Content-Type": "application/json" }, body: "{}" }); } catch {} });
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+name: Instalador Windows
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements-build.txt
+      - run: python -m unittest discover -s tests -t .
+      - run: pyinstaller --noconfirm fbtmeeter.spec
+      - run: choco install innosetup -y --no-progress
+      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.0.0 installer\fbtmeeter.iss'
+      - run: Compress-Archive -Path dist\FBTMeeter\* -DestinationPath dist_installer\FBTMeeter-portatil.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: FBTMeeter-instalador, path: dist_installer/* }
