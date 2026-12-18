@@ -114,8 +114,7 @@ def main(argv=None, app_default: bool = False) -> int:
     ap.add_argument("--b", type=int, default=5)
     ap.add_argument("--vban-port", type=int, default=6980)
     ap.add_argument("--discovery-port", type=int, default=6981)
-    _fix_streams(data_dir)
-    _enable_crash_log(data_dir)
+    ap.add_argument("--no-discovery", action="store_true")
     ap.add_argument("--no-asio", action="store_true", help="não carrega o suporte a ASIO")
     ap.add_argument("--diagnostico", action="store_true", help="mostra os dispositivos de áudio e possíveis problemas")
     args = ap.parse_args(argv)
@@ -131,6 +130,7 @@ def main(argv=None, app_default: bool = False) -> int:
         return 0
     data_dir = Path(args.data_dir) if args.data_dir else DATA_DIR
     _fix_streams(data_dir)
+    _enable_crash_log(data_dir)
 
     problem = _check_dependencies()
     if problem:
