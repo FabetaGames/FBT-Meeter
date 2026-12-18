@@ -590,25 +590,30 @@ class Engine:
         Um relógio próprio puxa o áudio dos strips ativos roteados a elas e descarta o resultado.
         """
         boost_thread()
-        period = self.block / self.sample_rate
+        # Estas saídas só alimentam medidor/mute: não precisam responder a cada bloco (2,7 ms). Processa ~10 ms de uma vez,
+        # o que corta as contas de roteamento e a troca de threads por 4x sem mudar o áudio que o usuário ouve.
+        chunk = self.block * max(1, -(-int(self.sample_rate * 0.010) // self.block))
+        period = chunk / self.sample_rate
         nxt = time.perf_counter()
         while not self._ghost_stop.wait(max(0.0, nxt - time.perf_counter())):
             nxt += period
             if nxt < time.perf_counter() - 0.5:
                 nxt = time.perf_counter()
             try:
-                live = {s.id for s in self.strips if s.source in ("device", "both") and self._srt[s.id].status.startswith("ok")}
-                live |= {s.id for s in self.strips if s.source == "app" and self.apps.live(s.id)}
+                strips = self.strips
+                live = {s.id for s in strips if s.source in ("device", "both") and self._srt[s.id].status.startswith("ok")}
+                live |= {s.id for s in strips if s.source == "app" and self.apps.live(s.id)}
                 rx = self.net.rx
                 if rx is not None:   # entradas VBAN com pacotes chegando também alimentam as saídas sem dispositivo
                     now = time.monotonic()
-                    live |= {s.id for s in self.strips if s.source == "vban" and s.vban_name
+                    live |= {s.id for s in strips if s.source == "vban" and s.vban_name
                              and now - rx.last_seen.get(s.vban_name, -99.0) < 2.0}
+                if not live:
+                    continue
+                routed = {r for s in strips if s.id in live for r in s.routes}
                 for b in self.buses:
-                    if b.target not in ("device", "both") or b.device or self._brt[b.id].status != "idle":
-                        continue
-                    if any(b.id in s.routes and s.id in live for s in self.strips):
-                        self.render_bus(b.id, self.block)
+                    if b.id in routed and b.target in ("device", "both") and not b.device and self._brt[b.id].status == "idle":
+                        self.render_bus(b.id, chunk)
             except Exception:  # noqa: BLE001
                 pass
 

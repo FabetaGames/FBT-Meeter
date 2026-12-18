@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import functools
 import socket
 import struct
 import sys
@@ -34,6 +35,11 @@ _BYTES = {0: 1, 1: 2, 2: 3, 3: 4, 4: 4, 5: 8}  # 0 u8, 1 i16, 2 i24, 3 i32, 4 f3
 
 
 # ------------------------------------------------------------------ protocolo
+@functools.lru_cache(maxsize=64)
+def _name_ok(name: str) -> bool:     # o nome não muda entre pacotes: valida uma vez só
+    return bool(valid_stream_name(name))
+
+
 def encode_packet(name: str, sample_rate: int, counter: int, samples: np.ndarray) -> bytes:
     """samples: (n, canais) float32 em [-1, 1] -> pacote VBAN com PCM int16."""
     if sample_rate not in SR_TABLE:
@@ -41,7 +47,7 @@ def encode_packet(name: str, sample_rate: int, counter: int, samples: np.ndarray
     n, ch = samples.shape
     if not 1 <= n <= 256 or not 1 <= ch <= 256:
         raise ValueError("pacote VBAN: 1..256 amostras e 1..256 canais")
-    if not valid_stream_name(name):
+    if not _name_ok(name):
         raise ValueError("nome do stream inválido")
     pcm = np.clip(np.rint(samples * 32767.0), -32768, 32767).astype("<i2").tobytes()
     head = b"VBAN" + bytes([SR_TABLE.index(sample_rate), n - 1, ch - 1, 1])

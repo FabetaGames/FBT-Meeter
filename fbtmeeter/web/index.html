@@ -776,7 +776,7 @@ async function meters() {
     for (const [id, o] of Object.entries(m.buses)) { const c = cards.buses[id]; if (c) { c.meter.set(o.db); c.meter.el.classList.toggle("dim", !!m.muted?.[id]); c.led.classList.toggle("on", o.clip); } }
   } catch {}
 }
-setInterval(meters, 70);
+setInterval(meters, 100);
 setInterval(refreshState, 1500);
 setInterval(async () => {
   try {
