@@ -214,8 +214,20 @@ class UiTests(unittest.TestCase):
         sel.select_option("")
         self.until(lambda: not any(s.vban_name == "PC2-MIC" for s in eng.strips), 6)
         self.until(lambda: not bus.device, 6)
+        self.assertTrue(pg.locator("#rxlist [data-n=PC2-MIC] button", has_text="OBS: copiar link").count() == 1)
         pg.click("#rxclose")
         eng.stop()
+
+    def test_input_source_app_shows_program_picker(self):
+        pg, eng = self.page, self.eng
+        card = pg.locator("#strips .card").nth(2)
+        card.locator('select[aria-label="Origem"]').select_option("app")
+        self.until(lambda: eng.strips[2].source == "app", 6)
+        sel = card.locator('select[aria-label="Programa"]')
+        self.until(lambda: sel.count() == 1 and sel.is_visible(), 6)
+        eng.set_strip(eng.strips[2].id, app_name="Discord.exe")
+        card.locator('select[aria-label="Origem"]').select_option("device")
+        self.until(lambda: eng.strips[2].source == "device", 6)
 
     def test_input_source_both_shows_vban_send_fields(self):
         pg, eng = self.page, self.eng

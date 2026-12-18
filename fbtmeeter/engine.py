@@ -26,6 +26,7 @@ from .dsp import Compressor, NoiseGate, PeakMeter, ThreeBandEQ, apply_balance, d
 from .model import Bus, Strip, auto_stream_name, default_buses, default_strips
 from .ring import FrameRing
 from .sounds import SoundPlayer, load_audio
+from .appaudio import AppManager
 from .vban import NetManager
 
 CONFIG_VERSION = 1
@@ -108,6 +109,7 @@ class Engine:
         self._brt: dict[str, _BusRT] = {}
         self._rebuild_runtime()
         self.net = NetManager(self, **(net_options or {}))
+        self.apps = AppManager(self)
 
     # ------------------------------------------------------------ estrutura
     def _rebuild_runtime(self) -> None:
@@ -142,6 +144,8 @@ class Engine:
                 self._reconcile()
             if {"source", "vban_name", "send_name", "send_host", "send_port"} & kw.keys():
                 self.net.sync()
+            if {"source", "app_name"} & kw.keys():
+                self.apps.sync()
 
     def set_bus(self, bid: str, **kw) -> None:
         b = self.bus(bid)
@@ -579,6 +583,7 @@ class Engine:
                 nxt = time.perf_counter()
             try:
                 live = {s.id for s in self.strips if s.source in ("device", "both") and self._srt[s.id].status.startswith("ok")}
+                live |= {s.id for s in self.strips if s.source == "app" and self.apps.live(s.id)}
                 rx = self.net.rx
                 if rx is not None:   # entradas VBAN com pacotes chegando também alimentam as saídas sem dispositivo
                     now = time.monotonic()
@@ -647,6 +652,7 @@ class Engine:
             self.running = True
             self._reconcile()
             self.net.sync()
+            self.apps.sync()
             self._ghost_start()
             if os.environ.get("FBT_NO_SUPERVISE") != "1" and (self._sup_thread is None or not self._sup_thread.is_alive()):
                 self._sup_stop = threading.Event()
@@ -660,6 +666,7 @@ class Engine:
             self.running = False
             self._ghost_halt()
             self.net.stop()
+            self.apps.stop()
             had_asio = self._asio_dirty or any(
                 d is not None and d["hostapi"] == "ASIO"
                 for g in self._groups.values() for d in (g.spec.get("dev"), g.spec.get("din"), g.spec.get("dout")))
@@ -695,6 +702,8 @@ class Engine:
         if isinstance(item, Strip):
             if item.source == "vban":
                 return self.net.strip_status(item)
+            if item.source == "app":
+                return self.apps.status(item)
             rt = self._srt[item.id]
             st = rt.status
             if st.startswith("ok") and self.running and rt.scan_ch:

@@ -1,0 +1,307 @@
+"""Entrada "Programa": captura o áudio de um aplicativo específico (Discord, jogo, player…).
+
+Usa o "process loopback" do WASAPI (Windows 10 2004 em diante) pela biblioteca ProcTap. O áudio do programa é
+capturado sem passar pela placa de som, então ele continua tocando normalmente nas caixas/fone, e entra no
+FBT Meeter como uma entrada comum (com ganho, EQ, ruído, rotas A/B…).
+"""
+from __future__ import annotations
+
+import sys
+import threading
+import time
+
+import numpy as np
+
+CAPTURE_RATE = 48000          # o ProcTap entrega 48 kHz estéreo
+RESCAN_S = 1.5                # de quanto em quanto tempo procura o programa / novas janelas de áudio
+
+
+def _norm(name: str) -> str:
+    return (name or "").strip().lower()
+
+
+def pcm_to_float(pcm: bytes, frames: int) -> np.ndarray | None:
+    """Bytes do ProcTap -> (n, 2) float32. float32 (padrão) ou int16 (alternativa do ProcTap)."""
+    if not pcm or frames <= 0:
+        return None
+    if len(pcm) == frames * 2 * 4:
+        a = np.frombuffer(pcm, dtype="<f4")
+    elif len(pcm) == frames * 2 * 2:
+        a = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+    else:   # formato inesperado: tenta float32 pelo tamanho
+        n = len(pcm) // 8
+        if n <= 0:
+            return None
+        a = np.frombuffer(pcm[: n * 8], dtype="<f4")
+    return np.clip(a.reshape(-1, 2).astype(np.float32, copy=True), -1.0, 1.0)
+
+
+# ------------------------------------------------------------------ Windows
+class WindowsBackend:
+    """Lista programas e abre capturas. Tudo opcional: falta de biblioteca vira mensagem, nunca exceção."""
+
+    def available(self) -> tuple[bool, str]:
+        if sys.platform != "win32":
+            return False, "captura por programa só existe no Windows 10/11"
+        try:
+            import proctap  # noqa: F401
+        except Exception as exc:  # noqa: BLE001
+            return False, f"biblioteca 'proc-tap' ausente ({exc}); rode: python -m pip install proc-tap"
+        try:
+            import psutil  # noqa: F401
+        except Exception as exc:  # noqa: BLE001
+            return False, f"biblioteca 'psutil' ausente ({exc})"
+        return True, ""
+
+    @staticmethod
+    def _sessions() -> dict[int, bool]:
+        """{pid: tocando agora?} das sessões de áudio do Windows (precisa do pycaw; sem ele, vazio)."""
+        out: dict[int, bool] = {}
+        try:
+            import comtypes
+            from pycaw.pycaw import AudioUtilities
+            comtypes.CoInitialize()
+            try:
+                for s in AudioUtilities.GetAllSessions():
+                    pid = int(getattr(s, "ProcessId", 0) or 0)
+                    if pid:
+                        state = getattr(s, "State", 0)
+                        out[pid] = out.get(pid, False) or state == 1
+            finally:
+                comtypes.CoUninitialize()
+        except Exception:  # noqa: BLE001
+            pass
+        return out
+
+    def list_apps(self) -> list[dict]:
+        import psutil
+        sess = self._sessions()
+        apps: dict[str, dict] = {}
+        for p in psutil.process_iter(["pid", "name"]):
+            name = p.info.get("name") or ""
+            if not name:
+                continue
+            e = apps.setdefault(_norm(name), {"name": name, "pids": [], "playing": False, "audio": False})
+            e["pids"].append(p.info["pid"])
+            if p.info["pid"] in sess:
+                e["audio"] = True
+                e["playing"] = e["playing"] or sess[p.info["pid"]]
+        if sess:   # com o pycaw: só programas que têm sessão de áudio (é o que interessa)
+            apps = {k: v for k, v in apps.items() if v["audio"]}
+        else:      # sem pycaw: lista tudo que tem janela comum de usuário seria caro; devolve todos
+            apps = {k: v for k, v in apps.items() if k not in ("system", "registry", "idle", "system idle process")}
+        return sorted(apps.values(), key=lambda a: (not a["playing"], not a["audio"], a["name"].lower()))
+
+    def pids_for(self, exe: str) -> list[int]:
+        """Processos "raiz" do programa (os filhos entram junto na captura por árvore de processos)."""
+        import psutil
+        want = _norm(exe)
+        procs = {p.info["pid"]: p.info for p in psutil.process_iter(["pid", "ppid", "name"])
+                 if _norm(p.info.get("name") or "") == want}
+        if not procs:
+            return []
+        roots = [pid for pid, i in procs.items() if i.get("ppid") not in procs]
+        sess = self._sessions()
+        if sess:   # com o pycaw, prefere só as instâncias que têm áudio
+            def has_audio(root: int) -> bool:
+                if root in sess:
+                    return True
+                try:
+                    kids = {c.pid for c in psutil.Process(root).children(recursive=True)}
+                except Exception:  # noqa: BLE001
+                    return False
+                return bool(kids & set(sess))
+            with_audio = [r for r in roots if has_audio(r)]
+            roots = with_audio or roots
+        return sorted(roots)
+
+    def open(self, pid: int, on_data):
+        from proctap import ProcTap
+        tap = ProcTap(pid, on_data=on_data)
+        tap.start()
+        return tap
+
+
+class _Capture:
+    def __init__(self, pid: int, handle) -> None:
+        self.pid, self.handle = pid, handle
+        self.fifo: list[np.ndarray] = []
+        self.lock = threading.Lock()
+
+    def stop(self) -> None:
+        for fn in ("stop", "close"):
+            try:
+                getattr(self.handle, fn)()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+class _Worker(threading.Thread):
+    """Uma entrada em modo "Programa": acha o programa, captura e alimenta o strip."""
+
+    def __init__(self, mgr: "AppManager", sid: str, exe: str) -> None:
+        super().__init__(name=f"fbt-app-{sid}", daemon=True)
+        self.mgr, self.sid, self.exe = mgr, sid, exe
+        self.stop_ev = threading.Event()
+        self.data_ev = threading.Event()
+        self.caps: dict[int, _Capture] = {}
+        self.status = "iniciando"
+        self.last_data = 0.0
+        self._rs = None
+
+    # callbacks da biblioteca chegam em outra thread: só guarda e acorda
+    def _cb(self, cap: _Capture):
+        def on_data(pcm, frames=0, *_a):
+            x = pcm_to_float(bytes(pcm), int(frames) if frames else len(pcm) // 8)
+            if x is None:
+                return
+            with cap.lock:
+                cap.fifo.append(x)
+                if len(cap.fifo) > 200:     # ~1 s: não deixa crescer se o motor parar
+                    del cap.fifo[:100]
+            self.data_ev.set()
+        return on_data
+
+    def _rescan(self) -> None:
+        be = self.mgr.backend
+        err = None
+        try:
+            pids = be.pids_for(self.exe)
+        except Exception as exc:  # noqa: BLE001
+            self.status = f"erro: {exc}"
+            return
+        for pid in [p for p in self.caps if p not in pids]:
+            self.caps.pop(pid).stop()
+        for pid in pids:
+            if pid in self.caps:
+                continue
+            cap = _Capture(pid, None)
+            try:
+                cap.handle = be.open(pid, self._cb(cap))
+            except Exception as exc:  # noqa: BLE001
+                err = f"erro: não consegui capturar '{self.exe}' ({exc})"
+                continue
+            self.caps[pid] = cap
+        if self.caps:
+            self.status = f"ok · capturando {self.exe}"
+        else:
+            self.status = err or f"aguardando '{self.exe}' abrir…"
+
+    def _drain(self) -> np.ndarray | None:
+        parts = []
+        for cap in list(self.caps.values()):
+            with cap.lock:
+                if cap.fifo:
+                    parts.append(np.concatenate(cap.fifo))
+                    cap.fifo.clear()
+        if not parts:
+            return None
+        if len(parts) == 1:
+            return parts[0]
+        n = max(len(p) for p in parts)
+        mix = np.zeros((n, 2), dtype=np.float32)
+        for p in parts:
+            mix[: len(p)] += p
+        return mix
+
+    def run(self) -> None:
+        eng = self.mgr.engine
+        next_scan = 0.0
+        while not self.stop_ev.is_set():
+            now = time.monotonic()
+            if now >= next_scan:
+                self._rescan()
+                next_scan = now + RESCAN_S
+            self.data_ev.wait(0.05)
+            self.data_ev.clear()
+            x = self._drain()
+            if x is None or not len(x):
+                continue
+            if eng.sample_rate != CAPTURE_RATE:
+                from .vban import LinearResampler
+                if self._rs is None or self._rs.dst != eng.sample_rate:
+                    self._rs = LinearResampler(CAPTURE_RATE, eng.sample_rate)
+                x = self._rs.process(x)
+            if len(x):
+                self.last_data = time.monotonic()
+                try:
+                    eng.process_strip(self.sid, x)
+                except KeyError:
+                    return
+        for cap in self.caps.values():
+            cap.stop()
+        self.caps.clear()
+
+    def stop(self) -> None:
+        self.stop_ev.set()
+        self.data_ev.set()
+
+
+class AppManager:
+    """Liga/desliga a captura de cada entrada em modo "Programa", conforme a configuração."""
+
+    def __init__(self, engine, backend=None) -> None:
+        self.engine = engine
+        self._backend = backend
+        self._lock = threading.RLock()
+        self.workers: dict[str, _Worker] = {}
+
+    @property
+    def backend(self):
+        if self._backend is None:
+            self._backend = WindowsBackend()
+        return self._backend
+
+    def available(self) -> tuple[bool, str]:
+        try:
+            return self.backend.available()
+        except Exception as exc:  # noqa: BLE001
+            return False, str(exc)
+
+    def list(self) -> dict:
+        ok, why = self.available()
+        apps: list[dict] = []
+        if ok:
+            try:
+                apps = [{"name": a["name"], "playing": bool(a.get("playing")), "audio": bool(a.get("audio"))}
+                        for a in self.backend.list_apps()]
+            except Exception as exc:  # noqa: BLE001
+                why = f"não consegui listar os programas ({exc})"
+        return {"available": ok, "reason": why, "apps": apps}
+
+    def sync(self) -> None:
+        eng = self.engine
+        with self._lock:
+            want = {s.id: s.app_name for s in eng.strips if s.source == "app" and s.app_name} if eng.running else {}
+            for sid in list(self.workers):
+                w = self.workers[sid]
+                if want.get(sid) != w.exe or not w.is_alive():
+                    self.workers.pop(sid).stop()
+            ok, _why = self.available() if want else (True, "")
+            if not ok:
+                return
+            for sid, exe in want.items():
+                if sid not in self.workers:
+                    w = self.workers[sid] = _Worker(self, sid, exe)
+                    w.start()
+
+    def stop(self) -> None:
+        with self._lock:
+            for w in self.workers.values():
+                w.stop()
+            self.workers.clear()
+
+    def status(self, strip) -> str:
+        if not self.engine.running:
+            return "idle"
+        if not strip.app_name:
+            return "escolha o programa na lista"
+        ok, why = self.available()
+        if not ok:
+            return f"erro: {why}"
+        w = self.workers.get(strip.id)
+        return w.status if w is not None else "iniciando"
+
+    def live(self, sid: str) -> bool:
+        w = self.workers.get(sid)
+        return bool(w and time.monotonic() - w.last_data < 2.0)

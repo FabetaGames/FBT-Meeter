@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>FBT Meeter · áudio para o OBS</title>
+<style>
+html,body{margin:0;background:transparent;color:#cfd8dc;font:12px "Segoe UI",sans-serif}
+#s{position:fixed;left:4px;top:2px;opacity:.85}
+</style>
+</head>
+<body>
+<div id="s">iniciando…</div>
+<script>
+"use strict";
+/* Fonte de Navegador do OBS: toca UM stream do FBT Meeter, com o menor atraso possível.
+   URL: /obs?stream=NOME[&buf=40]   buf = folga em ms (padrão 40; menor = menos atraso, mas pode falhar em rede ruim).
+   No OBS, marque "Controlar o áudio via OBS" para ele virar uma fonte de áudio própria, com volume individual. */
+const q = new URLSearchParams(location.search), stream = q.get("stream") || "";
+const TARGET = Math.min(500, Math.max(10, +q.get("buf") || 40)) / 1000, MAXAHEAD = TARGET + 0.12;
+const st = document.getElementById("s");
+if (q.get("hide") === "1") st.style.display = "none";
+let ctx = null, next = 0, drops = 0, running = false;
+function say(t) { st.textContent = t; }
+function getCtx() {
+  if (!ctx) { try { ctx = new AudioContext({ latencyHint: "interactive", sampleRate: 48000 }); } catch { ctx = new AudioContext(); } }
+  if (ctx.state === "suspended") ctx.resume().catch(() => {});
+  return ctx;
+}
+addEventListener("click", () => getCtx());   // fora do OBS (navegador comum) o áudio só liga depois de um clique
+function play(i16) {
+  const c = getCtx(), n = i16.length >> 1;
+  if (!n) return;
+  const buf = c.createBuffer(2, n, 48000), l = buf.getChannelData(0), r = buf.getChannelData(1);
+  for (let i = 0, j = 0; i < n; i++, j += 2) { l[i] = i16[j] / 32768; r[i] = i16[j + 1] / 32768; }
+  const now = c.currentTime;
+  if (next < now + 0.003) next = now + TARGET;          // acabou o que havia: refaz a folga
+  else if (next - now > MAXAHEAD) { drops++; return; }   // atrasou demais: descarta para voltar ao tempo real
+  const src = c.createBufferSource();
+  src.buffer = buf; src.connect(c.destination); src.start(next);
+  next += n / 48000;
+}
+async function loop() {
+  if (!stream) { say("faltou ?stream=NOME na URL"); return; }
+  for (;;) {
+    try {
+      say("conectando a “" + stream + "”…");
+      const r = await fetch("/obs/pcm?stream=" + encodeURIComponent(stream), { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const rd = r.body.getReader();
+      let keep = new Uint8Array(0);
+      running = true;
+      for (;;) {
+        const { value, done } = await rd.read();
+        if (done) break;
+        let b = value;
+        if (keep.length) { b = new Uint8Array(keep.length + value.length); b.set(keep); b.set(value, keep.length); }
+        const use = b.length - (b.length % 4);
+        keep = b.slice(use);
+        if (use) { const ab = new ArrayBuffer(use); new Uint8Array(ab).set(b.subarray(0, use)); play(new Int16Array(ab)); }
+        say("ao vivo · " + stream + (drops ? " · descartes " + drops : ""));
+      }
+    } catch (e) { say("sem conexão com o FBT Meeter (" + e.message + "); tentando de novo…"); }
+    running = false;
+    await new Promise(r => setTimeout(r, 1500));
+  }
+}
+loop();
+</script>
+</body>
+</html>

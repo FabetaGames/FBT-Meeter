@@ -72,7 +72,8 @@ class Strip:
     pan: float = 0.0
     eq: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
     routes: list[str] = field(default_factory=lambda: ["A1"])
-    source: str = "device"  # "device" (placa de som) ou "vban" (rede)
+    source: str = "device"  # "device" (placa de som), "vban" (rede), "both" (placa + envio VBAN) ou "app" (áudio de um programa)
+    app_name: str | None = None  # source == "app": nome do executável (ex.: "Discord.exe")
     vban_name: str | None = None
     ch_l: int = 0  # canal do dispositivo usado como esquerdo (0 = padrão = 1)
     ch_r: int = 0  # canal usado como direito (0 = padrão = 2); igual a ch_l = fonte mono
@@ -85,7 +86,7 @@ class Strip:
     send_port: int = 0  # 0 = automático (porta informada pelo receptor)
 
     EDITABLE = ("label", "device", "gain_db", "mute", "solo", "mono", "pan", "eq", "routes", "source",
-                "vban_name", "ch_l", "ch_r", "noise", "comp", "gate", "send_name", "send_host", "send_port")
+                "vban_name", "ch_l", "ch_r", "noise", "comp", "gate", "send_name", "send_host", "send_port", "app_name")
 
     def update(self, **kw: Any) -> None:
         for k, v in kw.items():
@@ -106,8 +107,12 @@ class Strip:
             elif k == "device":
                 v = v or None
             elif k == "source":
-                if v not in ("device", "vban", "both"):
-                    raise ValueError("source deve ser 'device', 'vban' ou 'both' (placa de som + VBAN)")
+                if v not in ("device", "vban", "both", "app"):
+                    raise ValueError("source deve ser 'device', 'vban', 'both' (placa de som + VBAN) ou 'app' (programa)")
+            elif k == "app_name":
+                v = (str(v).strip() if v is not None else "") or None
+                if v is not None and (len(v) > 128 or any(ord(c) < 32 for c in v) or any(c in v for c in '\\/:*?"<>|')):
+                    raise ValueError("nome do programa inválido (use o nome do executável, ex.: Discord.exe)")
             elif k in ("vban_name", "send_name"):
                 v = _stream_name(v)
             elif k == "send_host":

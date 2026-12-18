@@ -337,6 +337,7 @@ class VbanReceiver:
             x0 = self._track(name, counter, to_stereo(samples))
             if x0 is None:
                 continue
+            eng.net.feed_taps(name, sr, x0)
             for s in eng.strips:
                 if s.source != "vban" or s.vban_name != name:
                     continue
@@ -445,6 +446,46 @@ class VbanSender(threading.Thread):
 
 
 # ------------------------------------------------------------------ gerente
+class Tap:
+    """Cópia do áudio de um stream recebido, para quem quer ouvir só aquele stream (ex.: fonte de navegador do OBS)."""
+
+    LIMIT = 24000   # no máximo ~0,5 s guardado: se quem lê parar, descarta o mais antigo em vez de crescer
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.cond = threading.Condition()
+        self.parts: list[np.ndarray] = []
+        self.frames = 0
+        self.closed = False
+        self.rate = 0
+
+    def push(self, sr: int, x: np.ndarray) -> None:
+        with self.cond:
+            if sr != self.rate:
+                self.rate, self.parts, self.frames = sr, [], 0
+            self.parts.append(x.copy())
+            self.frames += len(x)
+            while self.frames > self.LIMIT and len(self.parts) > 1:
+                self.frames -= len(self.parts.pop(0))
+            self.cond.notify()
+
+    def pull(self, timeout: float = 1.0):
+        """Tudo o que chegou desde a última leitura: (taxa, (n, 2) float32), ou None se nada chegou no prazo."""
+        with self.cond:
+            if not self.parts and not self.closed:
+                self.cond.wait(timeout)
+            if not self.parts:
+                return None
+            x = np.concatenate(self.parts) if len(self.parts) > 1 else self.parts[0]
+            self.parts, self.frames = [], 0
+            return self.rate, x
+
+    def close(self) -> None:
+        with self.cond:
+            self.closed = True
+            self.cond.notify_all()
+
+
 class NetManager:
     """Liga/desliga receptor, remetentes e descoberta conforme a configuração dos strips e buses."""
 
@@ -460,11 +501,34 @@ class NetManager:
         self.discovery: Discovery | None = None
         self.senders: dict[str, VbanSender] = {}
         self._lock = threading.RLock()
+        self.taps: dict[str, list[Tap]] = {}
         self.listen_until = 0.0     # a aba Receptor pede para escutar a rede mesmo sem entradas VBAN
         self._watch: threading.Thread | None = None
 
     def listening(self) -> bool:
-        return time.monotonic() < self.listen_until
+        return time.monotonic() < self.listen_until or bool(self.taps)
+
+    def open_tap(self, name: str) -> Tap:
+        """Alguém (ex.: OBS) quer ouvir este stream: o receptor liga e o stream passa a ser anunciado na rede."""
+        tap = Tap(name)
+        with self._lock:
+            self.taps.setdefault(name, []).append(tap)
+        self.sync()
+        return tap
+
+    def close_tap(self, tap: Tap) -> None:
+        tap.close()
+        with self._lock:
+            lst = self.taps.get(tap.name, [])
+            if tap in lst:
+                lst.remove(tap)
+            if not lst:
+                self.taps.pop(tap.name, None)
+        self.sync()
+
+    def feed_taps(self, name: str, sr: int, x: np.ndarray) -> None:
+        for t in list(self.taps.get(name, ())):
+            t.push(sr, x)
 
     def listen(self, seconds: float = 8.0) -> None:
         """Liga receptor e descoberta por `seconds` (renovável), independente dos strips e do áudio ligado."""
@@ -488,7 +552,7 @@ class NetManager:
                 if self.rx is not None or self.discovery is not None or self.senders:
                     self.stop()
                 return
-            rx_names = sorted({s.vban_name for s in eng.strips if s.source == "vban" and s.vban_name})
+            rx_names = sorted({s.vban_name for s in eng.strips if s.source == "vban" and s.vban_name} | set(self.taps))
             rx_any = listening or (eng.running and any(s.source == "vban" for s in eng.strips))   # escuta mesmo sem nome, para listar o que chega
             if rx_any and self.rx is None:
                 rx = VbanReceiver(eng, self.vban_port)
@@ -577,6 +641,10 @@ class NetManager:
                 e = out.setdefault(name, {"name": name, "from": p["ip"], "host": p["host"], "state": "anunciado"})
                 if not e["host"]:
                     e["host"] = p["host"]
+        for name in list(self.taps):   # quem está ouvindo (OBS) mas ainda sem pacotes
+            out.setdefault(name, {"name": name, "from": "", "host": "", "state": "aguardando"})
+        for e in out.values():
+            e["obs"] = len(self.taps.get(e["name"], ()))
         return sorted(out.values(), key=lambda e: e["name"].lower())
 
     def strip_status(self, strip) -> str:

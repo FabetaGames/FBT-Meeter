@@ -148,7 +148,9 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
   <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" id="askno">Cancelar</button><button type="submit" id="askyes">OK</button></div>
 </form></dialog>
 <dialog id="rx"><div class="dh"><b>Receptor</b><span class="sp"></span><button id="rxrefresh" title="Procurar novos áudios na rede agora">⟳ Atualizar</button><button id="rxpwr"></button><button id="rxclose" title="Fecha a janela do Receptor">Fechar</button></div>
-  <div class="hint" style="margin-bottom:8px">Mostra os áudios que outros PCs estão enviando (VBAN). Para cada um, escolha a saída de áudio deste PC para onde ele vai (um cabo virtual, por exemplo) e use essa saída como fonte no OBS.</div>
+  <div class="hint" style="margin-bottom:8px">Mostra os áudios que outros PCs estão enviando (VBAN). Para mandar cada um separado ao OBS:<br>
+    <b>1.</b> Clique em <b>OBS: copiar link</b> na linha do áudio. <b>2.</b> No OBS, adicione uma <b>Fonte de Navegador</b>, cole o link na URL e marque <b>“Controlar o áudio via OBS”</b>. <b>3.</b> Repita para cada áudio: cada um vira uma fonte com volume próprio no mixer do OBS.<br>
+    Alternativa: escolha uma saída deste PC (um cabo virtual, por exemplo) para o áudio e capture essa saída no OBS. Para o menor atraso, deixe a Fonte de Navegador sem “Desligar quando não estiver visível” e, se precisar alinhar com o vídeo, use o “Deslocamento de sincronização” do OBS.</div>
   <div id="rxerr" class="hint" style="color:#ff8a80;margin-bottom:6px"></div>
   <div id="rxlist"></div></dialog>
 <dialog id="opts"><div class="dh"><b>Opções</b><span class="sp"></span><button id="optclose" title="Fecha as opções">Fechar</button></div>
@@ -306,7 +308,7 @@ function buildStrip(s) {
   const lbl = h("input", { type: "text", value: s.label, maxlength: 24, "aria-label": "Nome da entrada", title: "Nome da entrada (clique para renomear)" });
   c.vname = h("div", { class: "vname" }, s.label);
   lbl.addEventListener("change", () => { post({ label: lbl.value }); c.vname.textContent = lbl.value; });
-  const src = h("select", { "aria-label": "Origem", title: "De onde vem o áudio: placa de som, rede (VBAN) ou placa e também enviando para a rede" }, h("option", { value: "device" }, "Placa de som"), h("option", { value: "vban" }, "VBAN (rede)"), h("option", { value: "both" }, "Placa + enviar VBAN"));
+  const src = h("select", { "aria-label": "Origem", title: "De onde vem o áudio: placa de som, rede (VBAN) ou placa e também enviando para a rede" }, h("option", { value: "device" }, "Placa de som"), h("option", { value: "vban" }, "VBAN (rede)"), h("option", { value: "both" }, "Placa + enviar VBAN"), h("option", { value: "app" }, "Programa (áudio de um app)"));
   src.value = s.source;
   const status = h("div", { class: "st" });
   const rebuildSrc = () => {
@@ -319,6 +321,30 @@ function buildStrip(s) {
       c.pick = pick; c.nm = nm; c.snm = null;
       fillStreams(pick, c.s.vban_name);
       box.append(nm, pick);
+    } else if (c.s.source === "app") {   // áudio de um programa aberto (Discord, jogo, música…), sem placa de som
+      c.pick = null; c.snm = null; c.ds = null;
+      const sel = h("select", { "aria-label": "Programa", title: "Programa de onde vem o áudio. Só aparecem os que têm áudio no Windows; abra/toque o programa e clique em ⟳." });
+      const note = h("div", { class: "hint", style: "min-height:14px" });
+      const fill = (apps) => {
+        const cur = c.s.app_name || "";
+        sel.replaceChildren(h("option", { value: "" }, "— escolha o programa —"),
+          ...apps.map(a => h("option", { value: a.name }, (a.playing ? "● " : "○ ") + a.name)));
+        if (cur && !apps.some(a => a.name.toLowerCase() === cur.toLowerCase())) sel.append(h("option", { value: cur }, cur + " (fechado)"));
+        sel.value = [...sel.options].some(o => o.value === cur) ? cur : (apps.find(a => a.name.toLowerCase() === cur.toLowerCase())?.name || "");
+      };
+      const load = async () => {
+        try {
+          const r = await (await fetch("/api/apps")).json();
+          fill(r.apps || []);
+          note.textContent = r.available ? "● tocando agora · ○ aberto" : (r.reason || "");
+        } catch { /* servidor ocupado: tenta de novo no próximo clique */ }
+      };
+      sel.addEventListener("change", () => { c.s.app_name = sel.value || null; post({ app_name: sel.value || "" }); setTimeout(refreshState, 400); });
+      sel.addEventListener("focus", load);
+      const refresh = h("button", { type: "button", title: "Atualizar a lista de programas" }, "⟳");
+      refresh.addEventListener("click", load);
+      fill([]); load();
+      box.append(h("div", { class: "row" }, sel, refresh), note);
     } else {
       c.pick = null;
       const ds = devSelect("inputs", c.s.device, v => post({ device: v, ch_l: 0, ch_r: 0 }));
@@ -442,7 +468,7 @@ function applyState(st, rebuildAll) {
     let c = cards.strips[s.id];
     if (!c) { c = cards.strips[s.id] = buildStrip(s); sc.append(c.root); }
     const prev = c.s; c.s = s;
-    if (prev.source !== s.source || prev.device !== s.device || prev.ch_l !== s.ch_l || prev.ch_r !== s.ch_r) { if (!c.root.contains(document.activeElement)) { c.src.value = s.source; c.rebuildSrc(); } }
+    if (prev.source !== s.source || prev.app_name !== s.app_name || prev.device !== s.device || prev.ch_l !== s.ch_l || prev.ch_r !== s.ch_r) { if (!c.root.contains(document.activeElement)) { c.src.value = s.source; c.rebuildSrc(); } }
     if (document.activeElement !== c.lbl) c.lbl.value = s.label;
     c.vname.textContent = s.label;
     c.fader.set(s.gain_db);
@@ -536,6 +562,18 @@ async function rxSet(name, devKey) {
   try { applyState(await api("/api/state"), true); } catch {}
   renderRx(true);
 }
+function obsUrl(n) { return location.origin + "/obs?stream=" + encodeURIComponent(n); }
+function obsBtn(n) {
+  const b = h("button", { type: "button", title: "Copia o endereço para colar numa Fonte de Navegador do OBS: este áudio chega no OBS separado dos outros, com volume próprio." }, "OBS: copiar link");
+  b.addEventListener("click", async () => {
+    const url = obsUrl(n);
+    try { await navigator.clipboard.writeText(url); } catch {
+      const t = h("textarea", { style: "position:fixed;left:-999px" }, url); document.body.append(t); t.select(); try { document.execCommand("copy"); } catch {} t.remove();
+    }
+    toast("Link copiado: " + url);
+  });
+  return b;
+}
 function renderRx(force) {
   const dlg = $("#rx"); if (!dlg.open || !S) return;
   $("#rxpwr").textContent = S.running ? "Áudio ligado" : "Ligar áudio";
@@ -555,7 +593,7 @@ function renderRx(force) {
     sel.addEventListener("change", () => rxSet(n, sel.value || null));
     const row = h("div", { class: "peer", style: "align-items:center;flex-wrap:wrap;gap:10px;padding:8px 0", "data-n": n },
       h("span", { class: "rxdot" }), h("b", { style: "min-width:140px" }, n), h("span", { class: "hint", style: "min-width:120px" }, info.host || info.from || ""),
-      h("span", {}, "→"), sel, h("div", { class: "rxbar" }, h("i", {})), h("span", { class: "hint rxst" }));
+      h("span", {}, "→"), sel, h("div", { class: "rxbar" }, h("i", {})), obsBtn(n), h("span", { class: "hint rxst" }));
     return row;
   }));
   rxLive();
@@ -567,7 +605,8 @@ function rxLive() {
     row.querySelector(".rxdot").style.background = on ? "#3ddc84" : "#6a7a86";
     const lv = st && RXM.strips[st.id] ? Math.max(...RXM.strips[st.id]) : -90;
     row.querySelector(".rxbar i").style.width = Math.max(0, Math.min(100, (lv + 60) / 60 * 100)) + "%";
-    row.querySelector(".rxst").textContent = !st ? (on ? "recebendo — escolha a saída" : "anunciado") : (st.status || "");
+    const obs = info && info.obs ? " · OBS ouvindo" : "";
+    row.querySelector(".rxst").textContent = (!st ? (on ? "recebendo — escolha a saída ou copie o link do OBS" : (info && info.state === "aguardando" ? "OBS aguardando o áudio chegar…" : "anunciado")) : (st.status || "")) + obs;
   }
 }
 /* a aba escuta a rede sozinha (VBAN + descoberta), mesmo sem nenhuma entrada em modo VBAN */

@@ -14,6 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+import numpy as np
+
 from . import __version__, devices
 
 _NAME_RE = re.compile(r"^[\w \-]{1,40}$")   # letras (com acento), números, espaço, _ e -
@@ -99,6 +101,10 @@ def make_server(engine, port: int, data_dir: Path, lifecycle=None, autosave=None
             try:
                 if path in ("/", "/index.html"):
                     return self._send(200, (web / "index.html").read_bytes(), "text/html; charset=utf-8")
+                if path == "/obs":
+                    return self._send(200, (web / "obs.html").read_bytes(), "text/html; charset=utf-8")
+                if path == "/obs/pcm":
+                    return self._obs_pcm()
                 if path == "/mini" and macros is not None:
                     return self._send(200, (web / "mini.html").read_bytes(), "text/html; charset=utf-8")
                 if path == "/macros" and macros is not None:
@@ -125,6 +131,8 @@ def make_server(engine, port: int, data_dir: Path, lifecycle=None, autosave=None
                     return self._json(_streams_payload())
                 if path == "/api/settings" and shell is not None:
                     return self._json(shell.get())
+                if path == "/api/apps":
+                    return self._json(engine.apps.list())
                 if path == "/api/peers":
                     return self._json({"peers": engine.net.peers(), "self": engine.net.info()})
                 if path == "/api/presets":
@@ -133,6 +141,48 @@ def make_server(engine, port: int, data_dir: Path, lifecycle=None, autosave=None
             except Exception as exc:  # noqa: BLE001
                 return self._err(500, str(exc))
             self._err(404, "não encontrado")
+
+        def _obs_pcm(self) -> None:
+            """Áudio de UM stream VBAN recebido, em PCM 16 bits estéreo 48 kHz, enviado assim que chega (baixa latência).
+
+            Usado pela Fonte de Navegador do OBS (/obs?stream=NOME). Cada pedaço é anunciado já ao chegar, sem esperar encher.
+            """
+            from urllib.parse import parse_qs
+            from .model import valid_stream_name
+            from .vban import LinearResampler
+            name = (parse_qs(urlparse(self.path).query).get("stream") or [""])[0]
+            if not valid_stream_name(name):
+                return self._err(400, "stream inválido")
+            tap = engine.net.open_tap(name)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.close_connection = True
+                rs = None
+                silence = np.zeros((480, 2), dtype=np.int16).tobytes()   # 10 ms: mantém a conexão e percebe quem saiu
+                while True:
+                    got = tap.pull(5.0)
+                    if got is None:
+                        body = silence
+                    else:
+                        rate, x = got
+                        if rate != 48000:
+                            if rs is None or rs.src != rate:
+                                rs = LinearResampler(rate, 48000)
+                            x = rs.process(x)
+                        body = (np.clip(x, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+                    if not body:
+                        continue
+                    self.wfile.write(b"%x\r\n" % len(body) + body + b"\r\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+            finally:
+                engine.net.close_tap(tap)
 
         # ------------------------------------------------------------ POST
         def do_POST(self):  # noqa: N802
@@ -264,5 +314,5 @@ def make_server(engine, port: int, data_dir: Path, lifecycle=None, autosave=None
             self._err(404, "não encontrado")
 
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    srv.daemon_threads = True
+    srv.daemon_threads = True   # as conexões de áudio do OBS não seguram o encerramento
     return srv

@@ -183,7 +183,7 @@ def main(argv=None, app_default: bool = False) -> int:
     def keep_running() -> bool:
         """Fechar todas as janelas NÃO encerra: bandeja ativa ou macros ativados (atalhos seguem funcionando)."""
         m = mac_holder.get("m")
-        return shell.persist() or bool(m is not None and m.active)
+        return shell.persist() or bool(m is not None and m.active) or bool(engine.net.taps)   # OBS ouvindo também segura
 
     lifecycle = Lifecycle(shutdown, persist=keep_running) if args.app else None
     if lifecycle:
