@@ -149,8 +149,11 @@ class WindowsBackend:
         return sorted(roots)
 
     def open(self, pid: int, on_data):
-        from proctap import ProcTap
-        tap = ProcTap(pid, on_data=on_data)
+        import proctap
+        cls = getattr(proctap, "ProcessAudioCapture", None) or getattr(proctap, "ProcTap", None)   # nome mudou entre versões
+        if cls is None:
+            raise ImportError("a biblioteca proc-tap instalada não tem ProcessAudioCapture")
+        tap = cls(pid, on_data=on_data)
         tap.start()
         return tap
 

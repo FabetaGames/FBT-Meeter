@@ -226,3 +226,9 @@ def test_pcm_with_unknown_frame_count_is_accepted():
     for frames in (-1, 0):
         x = pcm_to_float(pcm, frames)
         assert x is not None and x.shape == (480, 2) and abs(float(x[0, 0]) - 0.5) < 1e-6
+
+
+def test_proctap_exposes_the_class_we_use():
+    import pytest
+    proctap = pytest.importorskip("proctap")
+    assert getattr(proctap, "ProcessAudioCapture", None) or getattr(proctap, "ProcTap", None)
