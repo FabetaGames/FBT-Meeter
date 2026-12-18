@@ -351,7 +351,12 @@ function buildStrip(s) {
         try {
           const r = await (await fetch("/api/apps")).json();
           fill(r.apps || []);
-          note.textContent = r.available ? "Programas abertos na barra de tarefas e players conhecidos. Outro? use “Outro programa…”." : (r.reason || "");
+          // texto longo só no mouse-sobre ("info"); erro (ex.: biblioteca ausente) continua visível
+          note.textContent = r.available ? "info" : (r.reason || "");
+          note.title = r.available ? "Lista: programas abertos na barra de tarefas e players conhecidos (navegadores, Spotify, Discord…). Não achou o seu? Escolha “Outro programa…” no fim da lista e busque pelo nome. Abriu agora? Clique em ⟳." : "";
+          note.style.cursor = r.available ? "help" : "";
+          note.style.textDecoration = r.available ? "underline dotted" : "";
+          note.style.width = r.available ? "fit-content" : "";
         } catch { /* servidor ocupado: tenta de novo no próximo clique */ }
       };
       sel.addEventListener("change", () => {
