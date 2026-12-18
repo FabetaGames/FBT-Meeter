@@ -79,6 +79,9 @@ class RingReader:
         self._cursor = float(ring._wpos)
         self._primed = False
         self._stable = 0
+        self._safe = self.min_target       # menor alvo que já se mostrou seguro (aprendido; ver o decaimento em read)
+        self._pre_decay = None             # alvo antes do último encolhimento (para desfazer se ele causar falha)
+        self._since_decay = 1 << 60
         self._last = np.zeros(ring.channels, dtype=np.float32)
         self.underruns = 0
         self.drops = 0
@@ -139,8 +142,14 @@ class RingReader:
                 self._cursor += n * ratio
 
             self._stable += n
-            if self._stable >= self.decay_frames and self.target > self.min_target:
-                self.target = max(self.min_target, self.target - max(1, self.block // 2))
+            self._since_decay += n
+            floor = max(self.min_target, self._safe)
+            if self._stable >= self.decay_frames and self.target > floor:
+                # encolher a folga de tempos em tempos economiza latência, mas se o novo alvo causar uma falha logo em
+                # seguida, _underrun aprende esse limite e para de repetir o erro (antes: uma falha a cada ~40 s)
+                self._pre_decay = self.target
+                self.target = max(floor, self.target - max(1, self.block // 2))
+                self._since_decay = 0
                 self._stable = 0
 
         if fade_in:
@@ -150,6 +159,8 @@ class RingReader:
 
     def _underrun(self, n: int) -> np.ndarray:
         self.underruns += 1
+        if self._pre_decay is not None and self._since_decay < self.decay_frames // 2:
+            self._safe = max(self._safe, self._pre_decay)    # o encolhimento recente foi longe demais
         self._primed = False
         self._stable = 0
         self.target = min(self.max_target, self.target + self.block)

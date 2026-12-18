@@ -266,8 +266,10 @@ def _attempts(dev: dict, block: int) -> tuple:
 
 
 def _kw(dev: dict, sample_rate: int, block: int, cols: list[int], exclusive: bool,
-        attempt: tuple | None = None) -> dict:
+        attempt: tuple | None = None, buf_ms: int = 0) -> dict:
     bs, lat = attempt or (0 if _is_asio(dev) else block, "low")
+    if buf_ms and not _is_asio(dev):
+        lat = max(buf_ms / 1000.0, block / sample_rate)   # buffer pedido pelo usuário (mais folga = menos picotes)
     return dict(samplerate=sample_rate, blocksize=bs, dtype="float32", latency=lat,
                 extra_settings=_extra_settings(dev, cols, exclusive))
 
@@ -302,11 +304,11 @@ def open_input(dev, sample_rate, block, callback, cols=None, exclusive=False):
         device=dev["index"], channels=n, callback=callback, **_kw(dev, sample_rate, block, cols, ex, att))))
 
 
-def open_output(dev, sample_rate, block, callback, cols=None, exclusive=False):
+def open_output(dev, sample_rate, block, callback, cols=None, exclusive=False, buf_ms=0):
     cols = cols or [1, 2][: max(1, min(2, dev["channels"]))]
     n, _ = stream_layout(dev, cols)
     return _try_exclusive(dev, exclusive, lambda ex: _retry(dev, block, lambda att: sd.OutputStream(
-        device=dev["index"], channels=n, callback=callback, **_kw(dev, sample_rate, block, cols, ex, att))))
+        device=dev["index"], channels=n, callback=callback, **_kw(dev, sample_rate, block, cols, ex, att, buf_ms))))
 
 
 def open_duplex(din, dout, sample_rate, block, callback, in_cols, out_cols, exclusive=False):

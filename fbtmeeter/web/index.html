@@ -466,6 +466,13 @@ function buildBus(b) {
       const ds = devSelect("outputs", c.s.device, v => post({ device: v, ch_l: 0, ch_r: 0 }), c.s.id);
       ds.addEventListener("change", () => setTimeout(refreshState, 600));
       box.append(ds, h("div", { class: "row" }, h("label", {}, "L"), chSelect("L", "outputs", c.s.device, c.s.ch_l, v => post({ ch_l: v })), h("label", {}, "R"), chSelect("R", "outputs", c.s.device, c.s.ch_r, v => post({ ch_r: v }))));
+      // folga do buffer da placa: Auto = menor atraso possível; mais folga evita picotes (bom para cabos virtuais)
+      const bsel = h("select", { "aria-label": "Buffer da placa", title: "Buffer desta saída. Auto = o menor atraso possível. Se o áudio picota (ex.: saída para cabo virtual), tente 10, 20 ou 30 ms: mais folga, um pouco mais de atraso. Não vale para ASIO." },
+        h("option", { value: "0" }, "Buffer: Auto"), ...[10, 20, 30, 50].map(m => h("option", { value: String(m) }, `Buffer: ${m} ms`)));
+      bsel.value = String(c.s.buf_ms || 0);
+      bsel.addEventListener("change", () => { c.s.buf_ms = +bsel.value; post({ buf_ms: +bsel.value }); setTimeout(refreshState, 700); });
+      c.bufsel = bsel;
+      box.append(bsel);
     }
     if (t === "vban" || t === "both") {
       const nm = h("input", { type: "text", value: c.s.vban_name || "", placeholder: "nome do stream", maxlength: 16, "aria-label": "Nome do stream VBAN", title: "Nome gerado automaticamente (PC + saída). Pode editar; o PC que recebe escolhe este nome na lista." });
@@ -504,7 +511,7 @@ function applyState(st, rebuildAll) {
   if (!rt.options.length) { rt.append(h("option", { value: "auto" }, "Auto"), ...st.rates.map(r => h("option", { value: r }, String(r)))); }
   if (document.activeElement !== rt) rt.value = String(st.rate_mode);
   const ss = st.stats, vb = Object.entries(ss.vban || {}).map(([k, v]) => `${k}: ${v.lost} perdidos`).join(" · ");
-  $("#stats").innerHTML = `${st.sample_rate} Hz · Latência ≈ <b>${ss.latency_ms} ms</b> · falhas de buffer <b>${ss.underruns}</b>` + (vb ? ` · ${vb}` : "");
+  $("#stats").innerHTML = `${st.sample_rate} Hz · Latência ≈ <b>${ss.latency_ms} ms</b> · falhas de buffer <b>${ss.underruns}</b> · falhas da placa <b${ss.xruns ? ' style="color:#ff8a65"' : ""}>${ss.xruns || 0}</b>` + (vb ? ` · ${vb}` : "");
   const sc = $("#strips"), bc = $("#buses");
   if (rebuildAll) { sc.replaceChildren(); bc.replaceChildren(); cards = { strips: {}, buses: {} }; }
   for (const s of st.strips) {
@@ -533,6 +540,7 @@ function applyState(st, rebuildAll) {
     c.vname.textContent = "Fader Gain · " + b.label;
     if (c.nm && b.target === "vban" && document.activeElement !== c.nm) c.nm.value = b.vban_name || "";
     c.fader.set(b.gain_db); c.bMute.classList.toggle("on", b.mute);
+    if (c.bufsel && document.activeElement !== c.bufsel) c.bufsel.value = String(b.buf_ms || 0);
     if (c.portbox && document.activeElement !== c.portbox.num) c.portbox.sync();
     setStatus(c.status, b.status);
   }
@@ -553,8 +561,8 @@ async function loadDiag(show) {
   const a = d.audio, lines = [`FBT Meeter ${d.version} · Python ${a.python} (${a.python_bits} bits) · ${a.platform}`,
     `sounddevice ${a.sounddevice} · PortAudio ${a.portaudio}`, `APIs de áudio: ${a.hostapis.join(", ") || "(nenhuma)"}`, "", "Dispositivos:",
     ...a.devices.map(x => `  [${x.index}] ${x.name} (${x.api}) entrada:${x.in} saída:${x.out}`), "", "Em uso:",
-    ...Object.entries(d.io.strips).map(([k, v]) => `  ${k}: ${v.device || v.source} · chamadas=${v.calls} · abriu: ${v.using || "-"} · último sinal há ${v.signal_age_s ?? "nunca"} s · ${v.status}`),
-    ...Object.entries(d.io.buses).map(([k, v]) => `  ${k}: ${v.device || v.target} · chamadas=${v.calls} · abriu: ${v.using || "-"} · ${v.status}`),
+    ...Object.entries(d.io.strips).map(([k, v]) => `  ${k}: ${v.device || v.source} · chamadas=${v.calls}${v.xruns ? ` · falhas da placa=${v.xruns}` : ""} · abriu: ${v.using || "-"} · último sinal há ${v.signal_age_s ?? "nunca"} s · ${v.status}`),
+    ...Object.entries(d.io.buses).map(([k, v]) => `  ${k}: ${v.device || v.target} · chamadas=${v.calls} · falhas da placa=${v.xruns || 0}${v.buf_ms ? ` · buffer ${v.buf_ms} ms` : ""} · abriu: ${v.using || "-"} · ${v.status}`),
     "", `bloco=${d.io.block} · taxa=${d.io.sample_rate} · exclusivo=${d.io.exclusive}`];
   $("#diagtxt").textContent = lines.join("\n");
   if (show) $("#diag").showModal();

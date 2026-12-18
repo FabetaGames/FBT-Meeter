@@ -149,10 +149,11 @@ class Bus:
     vban_name: str | None = None
     vban_host: str | None = None  # IP ou nome do PC; vazio = descobrir pelo nome do stream
     vban_port: int = 0  # 0 = automático (porta informada pelo receptor)
+    buf_ms: int = 0  # buffer da placa de saída em ms (0 = automático/menor possível); mais folga = menos picotes
     ch_l: int = 0  # canal do dispositivo que recebe o lado esquerdo
     ch_r: int = 0  # canal que recebe o direito; igual a ch_l = soma mono
 
-    EDITABLE = ("label", "device", "gain_db", "mute", "target", "vban_name", "vban_host", "vban_port",
+    EDITABLE = ("label", "device", "gain_db", "mute", "target", "vban_name", "vban_host", "vban_port", "buf_ms",
                 "ch_l", "ch_r")
 
     def update(self, **kw: Any) -> None:
@@ -170,6 +171,9 @@ class Bus:
                     raise ValueError("target deve ser 'device', 'vban' ou 'both' (placa de som + VBAN)")
             elif k == "vban_name":
                 v = _stream_name(v)
+            elif k == "buf_ms":
+                if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= 200:
+                    raise ValueError("buffer deve ser um número de 0 a 200 ms (0 = automático)")
             elif k == "vban_host":
                 v = _host(v)
             elif k == "vban_port":

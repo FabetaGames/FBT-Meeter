@@ -52,6 +52,7 @@ class _StripRT:
         self.scan_ch = 0          # ASIO "auto": canal detectado com sinal (0 = par padrão)
         self.last_signal = 0.0    # última vez que chegou alguma amostra diferente de zero
         self.opened_at = 0.0
+        self.xruns = 0            # avisos do Windows/driver: a placa perdeu amostras de entrada
 
 
 class _BusRT:
@@ -64,6 +65,7 @@ class _BusRT:
         self.clipped = False
         self.calls = 0
         self.opened_at = 0.0
+        self.xruns = 0            # avisos do Windows/driver: a placa ficou sem áudio nosso a tempo (picote)
 
 
 class _Group:
@@ -157,7 +159,7 @@ class Engine:
         if b.target in ("vban", "both") and not b.vban_name:
             b.vban_name = auto_stream_name(b.id)   # nome automático (editável) ao escolher VBAN
         if self.running:
-            if {"device", "target", "ch_l", "ch_r"} & kw.keys():
+            if {"device", "target", "ch_l", "ch_r", "buf_ms"} & kw.keys():
                 self._reconcile()
             if {"target", "vban_name", "vban_host", "vban_port"} & kw.keys():
                 self.net.sync()
@@ -340,12 +342,13 @@ class Engine:
             else:
                 plan[("in", idx)] = {"kind": "in", "dev": dev, "ins": g["members"], "outs": [], "scan": g.get("scan", {})}
         for idx, g in outs.items():
-            plan[("out", idx)] = {"kind": "out", "dev": g["dev"], "ins": [], "outs": g["members"]}
+            plan[("out", idx)] = {"kind": "out", "dev": g["dev"], "ins": [], "outs": g["members"],
+                                  "buf_ms": max((self.bus(bid).buf_ms for bid, _ in g["members"]), default=0)}
         return plan
 
     @staticmethod
     def _signature(key: tuple, spec: dict, block: int, rate: int, exclusive: bool) -> tuple:
-        return (key, tuple(spec["ins"]), tuple(spec["outs"]), block, rate, exclusive)
+        return (key, tuple(spec["ins"]), tuple(spec["outs"]), block, rate, exclusive, spec.get("buf_ms", 0))
 
     def _make_callback(self, spec: dict):
         """Callback único do stream: distribui canais de entrada e soma as saídas."""
@@ -395,13 +398,37 @@ class Engine:
                     outdata[:, ri] += y[:, 1]
             np.clip(outdata, -1.0, 1.0, out=outdata)
 
+        in_rts = [self._srt[sid] for sid, _ in spec["ins"]]
+        out_rts = [self._brt[bid] for bid, _ in spec["outs"]]
+
+        def count(status) -> None:
+            """O Windows/driver avisa quando a placa perdeu amostras: é a prova de que o picote veio do nosso lado."""
+            if status.input_overflow:
+                for rt in in_rts:
+                    rt.xruns += 1
+            if status.output_underflow:
+                for rt in out_rts:
+                    rt.xruns += 1
+
         if spec["kind"] == "in":
-            return lambda indata, frames, t, status: (boost_thread(), do_in(indata))[1]  # noqa: ARG005
+            def in_cb(indata, frames, t, status):  # noqa: ARG001
+                boost_thread()
+                if status:
+                    count(status)
+                do_in(indata)
+            return in_cb
         if spec["kind"] == "out":
-            return lambda outdata, frames, t, status: (boost_thread(), do_out(outdata, frames))[1]  # noqa: ARG005
+            def out_cb(outdata, frames, t, status):  # noqa: ARG001
+                boost_thread()
+                if status:
+                    count(status)
+                do_out(outdata, frames)
+            return out_cb
 
         def duplex(indata, outdata, frames, t, status):  # noqa: ARG001
             boost_thread()
+            if status:
+                count(status)
             do_in(indata)
             do_out(outdata, frames)
         return duplex
@@ -433,12 +460,12 @@ class Engine:
             rt = self._srt[sid]
             rt.status = status
             if opened:
-                rt.calls, rt.last_signal, rt.opened_at = 0, 0.0, now
+                rt.calls, rt.last_signal, rt.opened_at, rt.xruns = 0, 0.0, now, 0
         for bid, _ in spec["outs"]:
             rt = self._brt[bid]
             rt.status = status
             if opened:
-                rt.calls, rt.opened_at = 0, now
+                rt.calls, rt.opened_at, rt.xruns = 0, now, 0
 
     def _alternates(self, dev: dict, kind: str) -> list[dict]:
         """Mesmo dispositivo (mesmo nome) em outras APIs, da melhor para a pior, para tentar se a escolhida falhar."""
@@ -473,9 +500,11 @@ class Engine:
                         if max(cols) > dev["channels"]:
                             continue
                     cb = self._make_callback(sp)
-                    opener = dev_backend.open_input if spec["kind"] == "in" else dev_backend.open_output
-                    g.stream, g.mode = opener(dev, self.sample_rate, self.block, cb,
-                                              in_cols if spec["kind"] == "in" else out_cols, self.exclusive)
+                    if spec["kind"] == "in":
+                        g.stream, g.mode = dev_backend.open_input(dev, self.sample_rate, self.block, cb, in_cols, self.exclusive)
+                    else:
+                        g.stream, g.mode = dev_backend.open_output(dev, self.sample_rate, self.block, cb, out_cols,
+                                                                   self.exclusive, spec.get("buf_ms", 0))
                     used = dev
                 g.stream.start()
                 note = g.mode
@@ -704,6 +733,7 @@ class Engine:
         target = max((r.target for r in readers if r.primed), default=int(self.block * 1.5))
         rx = getattr(self.net, "rx", None)
         return {
+            "xruns": sum(rt.xruns for rt in (*self._srt.values(), *self._brt.values())),
             "underruns": sum(r.underruns for r in readers),
             "drops": sum(r.drops for r in readers),
             # 1 bloco de entrada + folga do buffer adaptativo + 1 bloco de saída (aproximado)
@@ -735,6 +765,8 @@ class Engine:
                 if age > 4.0 and rt.last_signal < rt.opened_at:
                     return (st + " · sem sinal (silêncio absoluto): confira o dispositivo escolhido, o canal L/R e, no "
                             "Windows, Configurações > Privacidade > Microfone > apps da área de trabalho")
+            if st.startswith("ok") and rt.xruns:
+                st += f" · falhas da placa: {rt.xruns}"
             return st
         rt = self._brt[item.id]
         if item.target == "vban":
@@ -745,6 +777,8 @@ class Engine:
             st = rt.status + " · o dispositivo não está pedindo áudio"
         else:
             st = rt.status
+        if st.startswith("ok") and rt.xruns:
+            st += f" · falhas da placa: {rt.xruns}"
         if item.target == "both":
             return f"{st} · VBAN {self.net.bus_status(item)}"
         return st
@@ -753,11 +787,11 @@ class Engine:
         """Contadores por entrada/saída (para o diagnóstico)."""
         now = time.monotonic()
         return {
-            "strips": {s.id: {"device": s.device, "source": s.source, "calls": self._srt[s.id].calls,
+            "strips": {s.id: {"device": s.device, "source": s.source, "calls": self._srt[s.id].calls, "xruns": self._srt[s.id].xruns,
                               "signal_age_s": None if not self._srt[s.id].last_signal else round(now - self._srt[s.id].last_signal, 1),
                               "using": self._srt[s.id].used, "scan_channel": self._srt[s.id].scan_ch, "status": self._srt[s.id].status}
                       for s in self.strips if s.device or s.source == "vban"},
-            "buses": {b.id: {"device": b.device, "target": b.target, "calls": self._brt[b.id].calls,
+            "buses": {b.id: {"device": b.device, "target": b.target, "calls": self._brt[b.id].calls, "xruns": self._brt[b.id].xruns, "buf_ms": b.buf_ms,
                              "using": self._brt[b.id].used, "status": self._brt[b.id].status} for b in self.buses
                       if b.device or b.target in ("vban", "both")},
             "block": self.block, "sample_rate": self.sample_rate, "exclusive": self.exclusive,

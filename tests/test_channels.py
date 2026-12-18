@@ -395,6 +395,45 @@ class ExclusiveFallbackTests(Base):
             e.stop()
 
 
+class OutputBufferAndXrunTests(Base):
+    def test_bus_buffer_is_passed_to_the_stream_and_reopens_on_change(self):
+        e = mk()
+        e.set_bus("A1", device="Fone USB [Windows WASAPI]")
+        e.set_strip("HW1", device="Interface 8x8 [Windows WASAPI]", routes=["A1"])
+        e.start()
+        try:
+            out = [r for r in Rec.opened if r.kind == "out"]
+            self.assertTrue(out)
+            self.assertEqual(out[-1].kw["latency"], "low")          # Auto: igual a antes
+            n = len(Rec.opened)
+            e.set_bus("A1", buf_ms=20)
+            reopened = [r for r in Rec.opened[n:] if r.kind == "out"]
+            self.assertTrue(reopened)                               # mudar o buffer reabre só essa saída
+            self.assertAlmostEqual(reopened[-1].kw["latency"], 0.02)
+            with self.assertRaises(ValueError):
+                e.set_bus("A1", buf_ms=-1)
+        finally:
+            e.stop()
+
+    def test_underflow_flag_from_the_device_is_counted_and_shown(self):
+        e = mk()
+        e.set_bus("A1", device="Fone USB [Windows WASAPI]")
+        e.set_strip("HW1", device="Interface 8x8 [Windows WASAPI]", routes=["A1"])
+        e.start()
+        try:
+            out = [r for r in Rec.opened if r.kind == "out"][-1]
+            flags = mock.Mock(input_overflow=False, output_underflow=True)
+            data = np.zeros((BLK, 2), dtype=np.float32)
+            out.cb(data, BLK, None, flags)
+            out.cb(data, BLK, None, flags)
+            out.cb(data, BLK, None, None)
+            self.assertEqual(e._brt["A1"].xruns, 2)
+            self.assertIn("falhas da placa: 2", e.state()["buses"][0]["status"])
+            self.assertEqual(e.state()["stats"]["xruns"], 2)
+        finally:
+            e.stop()
+
+
 if __name__ == "__main__":
     unittest.main()
 
