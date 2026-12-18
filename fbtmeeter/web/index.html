@@ -320,7 +320,8 @@ function buildStrip(s) {
       pick.addEventListener("change", () => { if (pick.value) { nm.value = pick.value; post({ vban_name: pick.value }); setTimeout(refreshState, 400); } });
       c.pick = pick; c.nm = nm; c.snm = null;
       fillStreams(pick, c.s.vban_name);
-      box.append(nm, pick);
+      const obs = obsBtn(() => (c.s.vban_name || "").trim());   // mesmo botão do Receptor: manda este áudio recebido, separado, para o OBS
+      box.append(nm, pick, obs);
     } else if (c.s.source === "app") {   // áudio de um programa aberto (Discord, jogo, música…), sem placa de som
       c.pick = null; c.snm = null; c.ds = null;
       const sel = h("select", { "aria-label": "Programa", title: "Programa de onde vem o áudio. Lista os abertos na barra de tarefas e players conhecidos; para qualquer outro use “Outro programa…”. Abriu agora? clique em ⟳." });
@@ -577,27 +578,55 @@ let RXM = {strips: {}};
 const isA = id => /^A\d+$/.test(id);
 function rxStrip(name) { return S.strips.find(s => s.source === "vban" && s.vban_name === name); }
 function rxBus(st) { return st && S.buses.find(b => isA(b.id) && st.routes.includes(b.id)); }
-async function rxSet(name, devKey) {
+/* destino de cada áudio recebido: nada, só uma entrada do FBT Meeter, uma saída (A/B) do FBT Meeter ou um dispositivo.
+   O modo escolhido fica guardado (localStorage) para a tela mostrar o que o usuário pediu. */
+const RXMODE = (() => { try { return JSON.parse(localStorage.getItem("fbt_rxmode") || "{}"); } catch { return {}; } })();
+function rxRemember(name, mode) { if (mode) RXMODE[name] = mode; else delete RXMODE[name]; try { localStorage.setItem("fbt_rxmode", JSON.stringify(RXMODE)); } catch {} }
+function rxCurrent(name) {   // valor atual do seletor: "", "strip", "bus:A2" ou "dev:<chave>"
+  const st = rxStrip(name); if (!st) return "";
+  const bus = S.buses.find(b => st.routes.includes(b.id));
+  if (!bus) return "strip";
+  const m = RXMODE[name];
+  if (m === "dev" && bus.device) return "dev:" + bus.device;
+  if (m === "bus") return "bus:" + bus.id;
+  return bus.device && isA(bus.id) && m !== "bus" ? "dev:" + bus.device : "bus:" + bus.id;
+}
+async function rxSet(name, choice) {
   try { applyState(await api("/api/state"), false); } catch {}
+  const kind = !choice ? "none" : choice === "strip" ? "strip" : choice.startsWith("bus:") ? "bus" : "dev";
+  const val = choice && choice.includes(":") ? choice.slice(choice.indexOf(":") + 1) : "";
   let st = rxStrip(name);
-  if (!devKey && !st) return;
-  if (!st) {
+  if (kind === "none" && !st) return;
+  const prevMode = RXMODE[name], prevBus = st && S.buses.find(b => st.routes.includes(b.id));
+  const freeAuto = async () => { if (prevMode === "dev" && prevBus && prevBus.device) await api("/api/bus/" + prevBus.id, { device: "" }); };   // só limpa a placa que o próprio receptor tinha posto
+  if (!st && kind !== "none") {
     st = S.strips.find(x => x.source === "device" && !x.device);
     if (!st) return toast("Sem entrada livre: libere uma entrada na tela principal.");
   }
-  let bus = rxBus(st);
-  const used = id => S.strips.some(x => x.id !== st.id && x.source === "vban" && x.vban_name && x.routes.includes(id));
-  if (!bus || used(bus.id)) {
-    bus = S.buses.find(b => isA(b.id) && !b.device && !used(b.id) && b.target === "device");
-    if (!bus) return toast("Sem saída A livre: libere uma saída na tela principal.");
-  }
   try {
-    if (!devKey) {
+    if (kind === "none") {
+      await freeAuto();
       await api("/api/strip/" + st.id, { source: "device", vban_name: "", routes: ["A1"], label: st.id === "HW1" ? "Hardware 1" : st.label });
-      await api("/api/bus/" + bus.id, { device: "" });
+      rxRemember(name, null);
+    } else if (kind === "strip") {
+      await freeAuto();
+      await api("/api/strip/" + st.id, { source: "vban", vban_name: name, routes: [], mute: false, label: name.slice(0, 24) });
+      rxRemember(name, "strip");
+    } else if (kind === "bus") {
+      if (prevBus && prevBus.id !== val) await freeAuto();
+      await api("/api/strip/" + st.id, { source: "vban", vban_name: name, routes: [val], mute: false, label: name.slice(0, 24) });
+      rxRemember(name, "bus");
+      if (!S.running) await api("/api/start", {});
     } else {
+      let bus = prevBus && prevMode === "dev" ? prevBus : null;
+      const used = id => S.strips.some(x => x.id !== st.id && x.source === "vban" && x.vban_name && x.routes.includes(id));
+      if (!bus || used(bus.id)) {
+        bus = S.buses.find(b => isA(b.id) && !b.device && !used(b.id) && b.target === "device");
+        if (!bus) return toast("Sem saída A livre: libere uma saída na tela principal.");
+      }
       await api("/api/strip/" + st.id, { source: "vban", vban_name: name, routes: [bus.id], mute: false, label: name.slice(0, 24) });
-      await api("/api/bus/" + bus.id, { device: devKey, target: "device", mute: false });
+      await api("/api/bus/" + bus.id, { device: val, target: "device", mute: false });
+      rxRemember(name, "dev");
       if (!S.running) await api("/api/start", {});
     }
   } catch (e) { toast(e.message); }
@@ -605,9 +634,11 @@ async function rxSet(name, devKey) {
   renderRx(true);
 }
 function obsUrl(n) { return location.origin + "/obs?stream=" + encodeURIComponent(n); }
-function obsBtn(n) {
+function obsBtn(nameOrFn) {
   const b = h("button", { type: "button", title: "Copia o endereço para colar numa Fonte de Navegador do OBS: este áudio chega no OBS separado dos outros, com volume próprio." }, "OBS: copiar link");
   b.addEventListener("click", async () => {
+    const n = typeof nameOrFn === "function" ? nameOrFn() : nameOrFn;
+    if (!n) return toast("Escolha primeiro o nome do stream recebido.");
     const url = obsUrl(n);
     try { await navigator.clipboard.writeText(url); } catch {
       const t = h("textarea", { style: "position:fixed;left:-999px" }, url); document.body.append(t); t.select(); try { document.execCommand("copy"); } catch {} t.remove();
@@ -621,17 +652,21 @@ function renderRx(force) {
   $("#rxpwr").textContent = S.running ? "Áudio ligado" : "Ligar áudio";
   $("#rxpwr").className = "pwr " + (S.running ? "on" : "off");
   const names = [...new Set([...STREAMS.map(x => x.name), ...S.strips.filter(x => x.source === "vban" && x.vban_name).map(x => x.vban_name)])];
-  const key = names.join("|") + "#" + S.strips.map(x => x.vban_name + x.routes).join(",") + S.buses.map(b => b.device).join(",") + DEV.outputs.length;
+  const key = names.join("|") + "#" + S.strips.map(x => x.vban_name + x.routes).join(",") + S.buses.map(b => b.id + b.device + b.label).join(",") + DEV.outputs.length + JSON.stringify(RXMODE);
   const list = $("#rxlist");
   if (!force && (list.dataset.key === key || list.contains(document.activeElement))) { rxLive(); return; }
   list.dataset.key = key;
   if (!names.length) { list.replaceChildren(h("div", { class: "hint" }, "Nenhum áudio sendo recebido ainda. No outro PC, escolha “VBAN (rede)” numa saída e ligue o áudio; ele aparece aqui sozinho.")); return; }
   list.replaceChildren(...names.map(n => {
     const info = STREAMS.find(x => x.name === n) || {}, st = rxStrip(n), bus = rxBus(st);
-    const sel = h("select", { "aria-label": "Saída para " + n, style: "min-width:260px" }, h("option", { value: "" }, "— não redirecionar —"),
-      DEV.outputs.map(d => h("option", { value: d.key }, d.hostapi ? `${d.name} [${d.hostapi}]` : d.name)));
-    sel.value = (bus && bus.device) || "";
-    if (bus && bus.device && sel.value !== bus.device) { sel.append(h("option", { value: bus.device }, bus.device + " (ausente)")); sel.value = bus.device; }
+    const sel = h("select", { "aria-label": "Destino de " + n, style: "min-width:280px", title: "Para onde vai este áudio: só uma entrada do FBT Meeter, uma saída (A/B) do FBT Meeter ou direto num dispositivo." },
+      h("option", { value: "" }, "— não redirecionar —"),
+      h("option", { value: "strip" }, "Só uma entrada do FBT Meeter (sem saída)"),
+      h("optgroup", { label: "Saída do FBT Meeter" }, S.buses.map(b => h("option", { value: "bus:" + b.id }, b.id + (b.label && b.label !== b.id ? " · " + b.label : "") + (b.device ? " — " + b.device : "")))),
+      h("optgroup", { label: "Dispositivo (placa de som)" }, DEV.outputs.map(d => h("option", { value: "dev:" + d.key }, d.hostapi ? `${d.name} [${d.hostapi}]` : d.name))));
+    const cur = rxCurrent(n);
+    if (cur.startsWith("dev:") && ![...sel.options].some(o => o.value === cur)) sel.append(h("option", { value: cur }, cur.slice(4) + " (ausente)"));
+    sel.value = cur;
     sel.addEventListener("change", () => rxSet(n, sel.value || null));
     const row = h("div", { class: "peer", style: "align-items:center;flex-wrap:wrap;gap:10px;padding:8px 0", "data-n": n },
       h("span", { class: "rxdot" }), h("b", { style: "min-width:140px" }, n), h("span", { class: "hint", style: "min-width:120px" }, info.host || info.from || ""),

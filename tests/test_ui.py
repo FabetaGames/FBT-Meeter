@@ -204,13 +204,26 @@ class UiTests(unittest.TestCase):
         eng.net.streams = lambda: [{"name": "PC2-MIC", "from": "1.2.3.4", "host": "PC2", "state": "recebendo"}]
         self.until(lambda: pg.locator("#rxlist [data-n=PC2-MIC]").count() == 1, 6)
         sel = pg.locator("#rxlist [data-n=PC2-MIC] select")
-        value = sel.locator("option").nth(1).get_attribute("value")
-        sel.select_option(value)
+        choice = sel.locator("optgroup[label^=Dispositivo] option").first.get_attribute("value")
+        self.assertTrue(choice.startswith("dev:"))
+        value = choice[4:]
+        sel.select_option(choice)
         self.until(lambda: any(s.source == "vban" and s.vban_name == "PC2-MIC" for s in eng.strips), 6)
         st = next(s for s in eng.strips if s.vban_name == "PC2-MIC")
         bus = next(b for b in eng.buses if b.id in st.routes)
         self.until(lambda: bus.device == value, 6)
         self.assertEqual(st.routes, [bus.id])
+        # só uma entrada do FBT Meeter: fica como entrada VBAN, sem rota e sem mexer na placa
+        sel.select_option("strip")
+        self.until(lambda: st.routes == [] and not bus.device, 6)
+        self.assertEqual(st.source, "vban")
+        # uma saída (A/B) do FBT Meeter: roteia para ela sem alterar o dispositivo dessa saída
+        sel.select_option("bus:B1")
+        self.until(lambda: st.routes == ["B1"], 6)
+        self.assertEqual(st.source, "vban")
+        # a entrada VBAN da tela principal também tem o botão do OBS
+        card = pg.locator("#strips .card").filter(has=pg.locator("input[value=PC2-MIC]")).first
+        self.assertEqual(card.locator("button", has_text="OBS: copiar link").count(), 1)
         sel.select_option("")
         self.until(lambda: not any(s.vban_name == "PC2-MIC" for s in eng.strips), 6)
         self.until(lambda: not bus.device, 6)
