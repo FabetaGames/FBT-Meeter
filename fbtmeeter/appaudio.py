@@ -6,6 +6,7 @@ FBT Meeter como uma entrada comum (com ganho, EQ, ruído, rotas A/B…).
 """
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -55,18 +56,42 @@ class WindowsBackend:
 
     @staticmethod
     def _sessions() -> dict[int, bool]:
-        """{pid: tocando agora?} das sessões de áudio do Windows (precisa do pycaw; sem ele, vazio)."""
+        """{pid: tocando agora?} das sessões de áudio de TODAS as saídas ativas (precisa do pycaw; sem ele, vazio)."""
         out: dict[int, bool] = {}
+
+        def add(s) -> None:
+            pid = int(getattr(s, "ProcessId", 0) or 0)
+            if pid:
+                out[pid] = out.get(pid, False) or getattr(s, "State", 0) == 1
+
         try:
             import comtypes
             from pycaw.pycaw import AudioUtilities
             comtypes.CoInitialize()
             try:
-                for s in AudioUtilities.GetAllSessions():
-                    pid = int(getattr(s, "ProcessId", 0) or 0)
-                    if pid:
-                        state = getattr(s, "State", 0)
-                        out[pid] = out.get(pid, False) or state == 1
+                try:   # todas as placas de saída (o Brave pode estar tocando em outra que não a padrão)
+                    from ctypes import POINTER, cast
+                    from comtypes import CLSCTX_ALL
+                    from pycaw.pycaw import (AudioSession, IAudioSessionControl2, IAudioSessionManager2)
+                    coll = AudioUtilities.GetDeviceEnumerator().EnumAudioEndpoints(0, 1)
+                    for i in range(coll.GetCount()):
+                        try:
+                            mgr = coll.Item(i).Activate(IAudioSessionManager2._iid_, CLSCTX_ALL, None)
+                            mgr = cast(mgr, POINTER(IAudioSessionManager2))
+                            en = mgr.GetSessionEnumerator()
+                            for j in range(en.GetCount()):
+                                ctl = en.GetSession(j)
+                                c2 = ctl.QueryInterface(IAudioSessionControl2)
+                                add(AudioSession(c2))
+                        except Exception:  # noqa: BLE001
+                            continue
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    for s in AudioUtilities.GetAllSessions():
+                        add(s)
+                except Exception:  # noqa: BLE001
+                    pass
             finally:
                 comtypes.CoUninitialize()
         except Exception:  # noqa: BLE001
@@ -74,22 +99,26 @@ class WindowsBackend:
         return out
 
     def list_apps(self) -> list[dict]:
+        """Programas com áudio primeiro; depois os demais programas abertos (fora da pasta do Windows),
+        para o Brave/Chrome/jogo aparecerem mesmo que o Windows ainda não tenha criado a sessão de áudio."""
         import psutil
         sess = self._sessions()
+        win = os.environ.get("SystemRoot", r"C:\Windows").lower()
         apps: dict[str, dict] = {}
-        for p in psutil.process_iter(["pid", "name"]):
+        for p in psutil.process_iter(["pid", "name", "exe"]):
             name = p.info.get("name") or ""
             if not name:
                 continue
+            pid = p.info["pid"]
+            exe = (p.info.get("exe") or "").lower()
+            audio = pid in sess
+            if not audio and (not exe or exe.startswith(win)):
+                continue
             e = apps.setdefault(_norm(name), {"name": name, "pids": [], "playing": False, "audio": False})
-            e["pids"].append(p.info["pid"])
-            if p.info["pid"] in sess:
+            e["pids"].append(pid)
+            if audio:
                 e["audio"] = True
-                e["playing"] = e["playing"] or sess[p.info["pid"]]
-        if sess:   # com o pycaw: só programas que têm sessão de áudio (é o que interessa)
-            apps = {k: v for k, v in apps.items() if v["audio"]}
-        else:      # sem pycaw: lista tudo que tem janela comum de usuário seria caro; devolve todos
-            apps = {k: v for k, v in apps.items() if k not in ("system", "registry", "idle", "system idle process")}
+                e["playing"] = e["playing"] or sess[pid]
         return sorted(apps.values(), key=lambda a: (not a["playing"], not a["audio"], a["name"].lower()))
 
     def pids_for(self, exe: str) -> list[int]:

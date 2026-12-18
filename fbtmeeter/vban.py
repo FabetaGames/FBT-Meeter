@@ -568,7 +568,7 @@ class NetManager:
                     if b.target in ("vban", "both") and b.vban_name} if eng.running else {}
             if eng.running:
                 want.update({"S:" + s.id: (s.send_name, s.send_host, s.send_port) for s in eng.strips
-                             if s.source == "both" and s.send_name})
+                             if s.source in ("both", "app") and s.send_name})
             for bid in list(self.senders):
                 if bid not in want or self.senders[bid].key != want[bid]:
                     self.senders.pop(bid).stop()

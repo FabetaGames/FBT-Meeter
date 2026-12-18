@@ -135,6 +135,8 @@ class Engine:
             bad = set(kw["routes"]) - {b.id for b in self.buses}
             if bad:
                 raise ValueError(f"rotas inválidas: {sorted(bad)}")
+        if kw.get("send_name") == "auto":
+            kw["send_name"] = auto_stream_name(s.id)
         s.update(**kw)
         if s.source == "both" and not s.send_name:
             s.send_name = auto_stream_name(s.id)   # nome automático (editável) ao escolher placa + VBAN
@@ -693,7 +695,7 @@ class Engine:
 
     def _status(self, item) -> str:
         st = self._status_core(item)
-        if isinstance(item, Strip) and item.source == "both" and self.running:
+        if isinstance(item, Strip) and (item.source == "both" or (item.source == "app" and item.send_name)) and self.running:
             tx = self.net.senders.get("S:" + item.id)
             st += f" · VBAN: {tx.status if tx is not None else 'iniciando'}"
         return st

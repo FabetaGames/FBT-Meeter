@@ -345,6 +345,24 @@ function buildStrip(s) {
       refresh.addEventListener("click", load);
       fill([]); load();
       box.append(h("div", { class: "row" }, sel, refresh), note);
+      // enviar o áudio deste programa por VBAN (já processado pela entrada), nome automático e editável
+      const on = h("input", { type: "checkbox", id: "snd-" + c.s.id });
+      on.checked = !!c.s.send_name;
+      on.addEventListener("change", async () => {
+        await post({ send_name: on.checked ? "auto" : "" });
+        const st = await (await fetch("/api/state")).json().catch(() => null);
+        const ns = st && st.strips.find(x => x.id === c.s.id);
+        if (ns) c.s = ns;
+        c.rebuildSrc(); setTimeout(refreshState, 400);
+      });
+      box.append(h("label", { class: "hint", for: "snd-" + c.s.id, title: "Manda o áudio deste programa para outro PC pela rede (VBAN)." }, on, " Enviar por VBAN"));
+      if (c.s.send_name) {
+        const snm = h("input", { type: "text", value: c.s.send_name || "", placeholder: "nome do stream", maxlength: 16, "aria-label": "Nome do stream VBAN enviado", title: "Nome gerado automaticamente (PC + entrada). Pode editar; o PC que recebe escolhe este nome na lista." });
+        snm.addEventListener("change", () => { c.s.send_name = snm.value; post({ send_name: snm.value }); });
+        const pb = portBox(() => c.s.send_port, v => { c.s.send_port = v; post({ send_port: v }); }, "Porta VBAN de destino", () => c.s.port_active);
+        c.snm = snm; c.sportbox = pb;
+        box.append(snm, pb.row);
+      }
     } else {
       c.pick = null;
       const ds = devSelect("inputs", c.s.device, v => post({ device: v, ch_l: 0, ch_r: 0 }));
@@ -468,13 +486,13 @@ function applyState(st, rebuildAll) {
     let c = cards.strips[s.id];
     if (!c) { c = cards.strips[s.id] = buildStrip(s); sc.append(c.root); }
     const prev = c.s; c.s = s;
-    if (prev.source !== s.source || prev.app_name !== s.app_name || prev.device !== s.device || prev.ch_l !== s.ch_l || prev.ch_r !== s.ch_r) { if (!c.root.contains(document.activeElement)) { c.src.value = s.source; c.rebuildSrc(); } }
+    if (prev.source !== s.source || prev.app_name !== s.app_name || (s.source === "app" && !prev.send_name !== !s.send_name) || prev.device !== s.device || prev.ch_l !== s.ch_l || prev.ch_r !== s.ch_r) { if (!c.root.contains(document.activeElement)) { c.src.value = s.source; c.rebuildSrc(); } }
     if (document.activeElement !== c.lbl) c.lbl.value = s.label;
     c.vname.textContent = s.label;
     c.fader.set(s.gain_db);
     c.pan.set(s.pan); s.eq.forEach((v, i) => c.eq[i].set(v));
     if (c.nm && s.source === "vban" && document.activeElement !== c.nm) c.nm.value = s.vban_name || "";
-    if (c.snm && s.source === "both") {
+    if (c.snm && (s.source === "both" || s.source === "app")) {
       if (document.activeElement !== c.snm) c.snm.value = s.send_name || "";
       if (c.sportbox && document.activeElement !== c.sportbox.num) c.sportbox.sync();
     }

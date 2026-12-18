@@ -206,3 +206,14 @@ class ObsEndToEndTests(unittest.TestCase):
         finally:
             e.net.close_tap(tap)
             e.stop()
+
+
+def test_app_strip_can_send_over_vban_with_auto_name():
+    from fbtmeeter.engine import Engine
+    eng = Engine()
+    eng.set_strip("HW2", source="app", app_name="brave.exe")
+    eng.set_strip("HW2", send_name="auto")
+    s = eng.strip("HW2")
+    assert s.send_name and len(s.send_name) <= 16
+    eng.set_strip("HW2", send_name="")
+    assert not eng.strip("HW2").send_name
