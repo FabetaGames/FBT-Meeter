@@ -42,28 +42,6 @@ def pcm_to_float(pcm: bytes, frames: int) -> np.ndarray | None:
 
 
 # ------------------------------------------------------------------ Windows
-def _other_devices(add) -> None:
-    """Sessões de áudio das placas de saída que não são a padrão. Função própria: os ponteiros COM locais morrem
-    ao retornar (liberados na hora, nesta thread, com o COM ainda ativo)."""
-    try:
-        from ctypes import POINTER, cast
-        from comtypes import CLSCTX_ALL
-        from pycaw.pycaw import AudioSession, AudioUtilities, IAudioSessionControl2, IAudioSessionManager2
-        coll = AudioUtilities.GetDeviceEnumerator().EnumAudioEndpoints(0, 1)
-        for i in range(coll.GetCount()):
-            try:
-                mgr = coll.Item(i).Activate(IAudioSessionManager2._iid_, CLSCTX_ALL, None)
-                mgr = cast(mgr, POINTER(IAudioSessionManager2))
-                en = mgr.GetSessionEnumerator()
-                for j in range(en.GetCount()):
-                    c2 = en.GetSession(j).QueryInterface(IAudioSessionControl2)
-                    add(AudioSession(c2))
-            except Exception:  # noqa: BLE001
-                continue
-    except Exception:  # noqa: BLE001
-        pass
-
-
 class WindowsBackend:
     """Lista programas e abre capturas. Tudo opcional: falta de biblioteca vira mensagem, nunca exceção."""
 
@@ -80,39 +58,12 @@ class WindowsBackend:
             return False, f"biblioteca 'psutil' ausente ({exc})"
         return True, ""
 
-    _com_lock = threading.Lock()
-
     @staticmethod
     def _sessions() -> dict[int, bool]:
-        """{pid: tocando agora?} das sessões de áudio de TODAS as saídas ativas (precisa do pycaw; sem ele, vazio).
-
-        Cuidado: os objetos COM do comtypes se liberam no __del__. Se o COM for encerrado (CoUninitialize) ou o coletor
-        de lixo rodar em outra thread depois, o Release dá "access violation" e derruba o programa inteiro. Por isso:
-        uma única consulta por vez, nunca chama CoUninitialize e libera tudo (gc) antes de sair."""
-        import gc
-        out: dict[int, bool] = {}
-
-        def add(s) -> None:
-            pid = int(getattr(s, "ProcessId", 0) or 0)
-            if pid:
-                out[pid] = out.get(pid, False) or getattr(s, "State", 0) == 1
-
-        with WindowsBackend._com_lock:
-            try:
-                import comtypes
-                from pycaw.pycaw import AudioUtilities
-                comtypes.CoInitialize()      # idempotente por thread; propositalmente sem CoUninitialize
-                try:
-                    for s in AudioUtilities.GetAllSessions():   # saída padrão
-                        add(s)
-                except Exception:  # noqa: BLE001
-                    pass
-                _other_devices(add)
-            except Exception:  # noqa: BLE001
-                pass
-            finally:
-                gc.collect()     # solta os ponteiros COM aqui, com o COM ainda ativo e a trava segurada
-        return out
+        """Sem COM de propósito. Ler as sessões de áudio via pycaw/comtypes derrubava o programa inteiro
+        ("access violation" ao liberar os ponteiros COM, visto no fbtmeeter-crash.log). A lista de programas
+        não precisa disso: mostra todos os programas abertos e a captura por processo faz o resto."""
+        return {}
 
     def list_apps(self) -> list[dict]:
         """Programas com áudio primeiro; depois os demais programas abertos (fora da pasta do Windows),
@@ -213,6 +164,7 @@ class _Worker(threading.Thread):
         self.last_data = 0.0
         self._rs = None
         self._healthy = False
+        self._first = False
         self._t0 = time.monotonic()
 
     # callbacks da biblioteca chegam em outra thread: só guarda e acorda
@@ -227,6 +179,12 @@ class _Worker(threading.Thread):
                     del cap.fifo[:100]
             self.data_ev.set()
         return on_data
+
+    def _log(self, msg: str) -> None:
+        try:
+            print(f"[programa {self.sid}] {self.exe}: {msg}", file=sys.stderr, flush=True)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _rescan(self) -> None:
         be = self.mgr.backend
@@ -257,10 +215,13 @@ class _Worker(threading.Thread):
                 err = f"erro: não consegui capturar '{self.exe}' ({exc})"
                 continue
             self.caps[pid] = cap
+        old = self.status
         if self.caps:
             self.status = f"ok · capturando {self.exe}"
         else:
             self.status = err or f"aguardando '{self.exe}' abrir…"
+        if self.status != old:
+            self._log(f"{self.status} (PIDs {sorted(self.caps)})")
 
     def _drain(self) -> np.ndarray | None:
         parts = []
@@ -299,6 +260,9 @@ class _Worker(threading.Thread):
                 x = self._rs.process(x)
             if len(x):
                 self.last_data = time.monotonic()
+                if not self._first:
+                    self._first = True
+                    self._log(f"primeiro áudio recebido ({len(x)} quadros)")
                 if not self._healthy and self.last_data - self._t0 > 8.0:
                     self._healthy = True
                     self.mgr._guard(False)     # rodou 8 s sem derrubar o programa: capturas seguras
@@ -408,7 +372,12 @@ class AppManager:
         if self.blocked:
             return f"erro: {self.blocked}"
         w = self.workers.get(strip.id)
-        return w.status if w is not None else "iniciando"
+        if w is None:
+            return "iniciando"
+        st = w.status
+        if st.startswith("ok") and w.caps and time.monotonic() - max(w.last_data, w._t0) > 4.0:
+            st += " · sem sinal (o programa está tocando? confira o PID/instância)"
+        return st
 
     def live(self, sid: str) -> bool:
         w = self.workers.get(sid)

@@ -6,7 +6,7 @@ datas = [("fbtmeeter/web", "fbtmeeter/web"), ("assets/fbtmeeter.ico", "assets"),
 binaries = []
 hiddenimports = ["scipy.signal", "pystray._win32", "PIL.Image", "PIL.ImageDraw"]
 # sounddevice traz as DLLs do PortAudio (com e sem ASIO) em _sounddevice_data
-for pkg in ("sounddevice", "_sounddevice_data", "soundfile", "_soundfile_data", "proctap", "pycaw", "comtypes", "psutil"):
+for pkg in ("sounddevice", "_sounddevice_data", "soundfile", "_soundfile_data", "proctap", "psutil"):
     try:
         d, b, h = collect_all(pkg)
         datas += d
