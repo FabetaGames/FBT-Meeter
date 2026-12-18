@@ -132,7 +132,8 @@ def make_server(engine, port: int, data_dir: Path, lifecycle=None, autosave=None
                 if path == "/api/settings" and shell is not None:
                     return self._json(shell.get())
                 if path == "/api/apps":
-                    return self._json(engine.apps.list())
+                    from urllib.parse import parse_qs
+                    return self._json(engine.apps.list("all" in parse_qs(urlparse(self.path).query)))
                 if path == "/api/peers":
                     return self._json({"peers": engine.net.peers(), "self": engine.net.info()})
                 if path == "/api/presets":

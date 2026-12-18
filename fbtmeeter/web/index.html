@@ -323,28 +323,47 @@ function buildStrip(s) {
       box.append(nm, pick);
     } else if (c.s.source === "app") {   // áudio de um programa aberto (Discord, jogo, música…), sem placa de som
       c.pick = null; c.snm = null; c.ds = null;
-      const sel = h("select", { "aria-label": "Programa", title: "Programa de onde vem o áudio. Só aparecem os que têm áudio no Windows; abra/toque o programa e clique em ⟳." });
+      const sel = h("select", { "aria-label": "Programa", title: "Programa de onde vem o áudio. Lista os abertos na barra de tarefas e players conhecidos; para qualquer outro use “Outro programa…”. Abriu agora? clique em ⟳." });
       const note = h("div", { class: "hint", style: "min-height:14px" });
+      const OTHER = "__outro__";
+      const find = h("input", { type: "text", list: "apps-" + c.s.id, placeholder: "buscar outro programa (ex.: obs64.exe)", style: "display:none", "aria-label": "Buscar outro programa", title: "Digite parte do nome e escolha na lista; Enter confirma." });
+      const dl = h("datalist", { id: "apps-" + c.s.id });
+      const pickManual = () => {
+        const v = find.value.trim();
+        if (!v) return;
+        c.s.app_name = v; post({ app_name: v }); setTimeout(refreshState, 400);
+        load();
+      };
+      find.addEventListener("change", pickManual);
+      find.addEventListener("keydown", e => { if (e.key === "Enter") pickManual(); });
+      const loadAll = async () => {
+        try { const r = await (await fetch("/api/apps?all=1")).json(); dl.replaceChildren(...(r.apps || []).map(a => h("option", { value: a.name }))); } catch { /* tenta de novo ao abrir */ }
+      };
       const fill = (apps) => {
         const cur = c.s.app_name || "";
         sel.replaceChildren(h("option", { value: "" }, "— escolha o programa —"),
-          ...apps.map(a => h("option", { value: a.name }, (a.playing ? "● " : "○ ") + a.name)));
-        if (cur && !apps.some(a => a.name.toLowerCase() === cur.toLowerCase())) sel.append(h("option", { value: cur }, cur + " (fechado)"));
+          ...apps.map(a => h("option", { value: a.name }, a.name)));
+        if (cur && !apps.some(a => a.name.toLowerCase() === cur.toLowerCase())) sel.append(h("option", { value: cur }, cur + " (manual)"));
+        sel.append(h("option", { value: OTHER }, "Outro programa… (buscar)"));
         sel.value = [...sel.options].some(o => o.value === cur) ? cur : (apps.find(a => a.name.toLowerCase() === cur.toLowerCase())?.name || "");
       };
       const load = async () => {
         try {
           const r = await (await fetch("/api/apps")).json();
           fill(r.apps || []);
-          note.textContent = r.available ? "● tocando agora · ○ aberto" : (r.reason || "");
+          note.textContent = r.available ? "Programas abertos na barra de tarefas e players conhecidos. Outro? use “Outro programa…”." : (r.reason || "");
         } catch { /* servidor ocupado: tenta de novo no próximo clique */ }
       };
-      sel.addEventListener("change", () => { c.s.app_name = sel.value || null; post({ app_name: sel.value || "" }); setTimeout(refreshState, 400); });
+      sel.addEventListener("change", () => {
+        if (sel.value === OTHER) { find.style.display = ""; find.focus(); loadAll(); sel.value = c.s.app_name || ""; return; }
+        find.style.display = "none";
+        c.s.app_name = sel.value || null; post({ app_name: sel.value || "" }); setTimeout(refreshState, 400);
+      });
       sel.addEventListener("focus", load);
       const refresh = h("button", { type: "button", title: "Atualizar a lista de programas" }, "⟳");
       refresh.addEventListener("click", load);
       fill([]); load();
-      box.append(h("div", { class: "row" }, sel, refresh), note);
+      box.append(h("div", { class: "row" }, sel, refresh), find, dl, note);
       // enviar o áudio deste programa por VBAN (já processado pela entrada), nome automático e editável
       const on = h("input", { type: "checkbox", id: "snd-" + c.s.id });
       on.checked = !!c.s.send_name;

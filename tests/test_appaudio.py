@@ -21,7 +21,7 @@ class FakeBackend:
     def available(self):
         return (self.ok, "" if self.ok else "sem proc-tap")
 
-    def list_apps(self):
+    def list_apps(self, everything=False):
         return [{"name": "Discord.exe", "pids": [5], "playing": True, "audio": True},
                 {"name": "game.exe", "pids": [111], "playing": False, "audio": True}]
 

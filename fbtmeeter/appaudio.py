@@ -65,28 +65,72 @@ class WindowsBackend:
         não precisa disso: mostra todos os programas abertos e a captura por processo faz o resto."""
         return {}
 
-    def list_apps(self) -> list[dict]:
-        """Programas com áudio primeiro; depois os demais programas abertos (fora da pasta do Windows),
-        para o Brave/Chrome/jogo aparecerem mesmo que o Windows ainda não tenha criado a sessão de áudio."""
+    # programas de áudio/vídeo/jogo/chamada conhecidos: aparecem na lista básica mesmo na bandeja (sem janela)
+    KNOWN = frozenset("""spotify discord vlc foobar2000 musicbee aimp itunes wmplayer mpv mpc-hc mpc-hc64 mpc-be mpc-be64
+        potplayer potplayermini64 teamspeak ts3client_win64 telegram whatsapp zoom teams ms-teams slack skype obs64
+        obs32 brave chrome msedge firefox opera vivaldi audacity reaper fl64 resolve tidal deezer winamp mixxx
+        clementine steam""".split())
+
+    @staticmethod
+    def _windowed_pids() -> set[int]:
+        """PIDs que têm janela de programa (as que aparecem na barra de tarefas). Só user32/dwmapi via ctypes, sem COM."""
+        import ctypes
+        from ctypes import wintypes
+        u32, out = ctypes.windll.user32, set()
+        try:
+            dwm = ctypes.windll.dwmapi
+        except Exception:  # noqa: BLE001
+            dwm = None
+        GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, GW_OWNER = -20, 0x80, 0x40000, 4
+        proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def cb(hwnd, _lp):
+            try:
+                if not u32.IsWindowVisible(hwnd) or u32.GetWindowTextLengthW(hwnd) == 0:
+                    return True
+                ex = u32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                if u32.GetWindow(hwnd, GW_OWNER) and not ex & WS_EX_APPWINDOW:
+                    return True
+                if ex & WS_EX_TOOLWINDOW and not ex & WS_EX_APPWINDOW:
+                    return True
+                if dwm is not None:   # janelas "escondidas" de apps UWP
+                    cloaked = wintypes.DWORD(0)
+                    if dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4) == 0 and cloaked.value:
+                        return True
+                pid = wintypes.DWORD(0)
+                u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if pid.value:
+                    out.add(int(pid.value))
+            except Exception:  # noqa: BLE001
+                pass
+            return True
+
+        u32.EnumWindows(proto(cb), 0)
+        return out
+
+    def list_apps(self, everything: bool = False) -> list[dict]:
+        """Lista básica: programas com janela na barra de tarefas + players/navegadores/chamadas conhecidos abertos.
+        everything=True: todos os programas fora da pasta do Windows (para a busca manual)."""
         import psutil
-        sess = self._sessions()
+        try:
+            windowed = set() if everything else self._windowed_pids()
+        except Exception:  # noqa: BLE001
+            windowed = set()
         win = os.environ.get("SystemRoot", r"C:\Windows").lower()
+        mine = {"fbtmeeter.exe", "fbtmeeter_app.exe"}
         apps: dict[str, dict] = {}
         for p in psutil.process_iter(["pid", "name", "exe"]):
             name = p.info.get("name") or ""
-            if not name:
-                continue
-            pid = p.info["pid"]
             exe = (p.info.get("exe") or "").lower()
-            audio = pid in sess
-            if not audio and (not exe or exe.startswith(win)):
+            if not name or not exe or exe.startswith(win) or _norm(name) in mine:
                 continue
-            e = apps.setdefault(_norm(name), {"name": name, "pids": [], "playing": False, "audio": False})
-            e["pids"].append(pid)
-            if audio:
-                e["audio"] = True
-                e["playing"] = e["playing"] or sess[pid]
-        return sorted(apps.values(), key=lambda a: (not a["playing"], not a["audio"], a["name"].lower()))
+            key = _norm(name)
+            stem = key[:-4] if key.endswith(".exe") else key
+            if not everything and p.info["pid"] not in windowed and stem not in self.KNOWN:
+                continue
+            e = apps.setdefault(key, {"name": name, "pids": [], "playing": False, "audio": stem in self.KNOWN})
+            e["pids"].append(p.info["pid"])
+        return sorted(apps.values(), key=lambda a: (not a["audio"], a["name"].lower()))
 
     _cache: tuple[float, dict[int, bool]] = (0.0, {})
 
@@ -302,13 +346,13 @@ class AppManager:
         except Exception as exc:  # noqa: BLE001
             return False, str(exc)
 
-    def list(self) -> dict:
+    def list(self, everything: bool = False) -> dict:
         ok, why = self.available()
         apps: list[dict] = []
         if ok:
             try:
                 apps = [{"name": a["name"], "playing": bool(a.get("playing")), "audio": bool(a.get("audio"))}
-                        for a in self.backend.list_apps()]
+                        for a in (self.backend.list_apps(everything) if everything else self.backend.list_apps())]
             except Exception as exc:  # noqa: BLE001
                 why = f"não consegui listar os programas ({exc})"
         return {"available": ok, "reason": why, "apps": apps}

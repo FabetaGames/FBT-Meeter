@@ -1,6 +1,6 @@
-; Inno Setup 6: iscc /DMyAppVersion=1.1.9 installer\fbtmeeter.iss
+; Inno Setup 6: iscc /DMyAppVersion=1.1.10 installer\fbtmeeter.iss
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.9"
+  #define MyAppVersion "1.1.10"
 #endif
 
 [Setup]
