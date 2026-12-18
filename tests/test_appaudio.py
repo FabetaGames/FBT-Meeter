@@ -217,3 +217,12 @@ def test_app_strip_can_send_over_vban_with_auto_name():
     assert s.send_name and len(s.send_name) <= 16
     eng.set_strip("HW2", send_name="")
     assert not eng.strip("HW2").send_name
+
+
+def test_pcm_with_unknown_frame_count_is_accepted():
+    import numpy as np
+    from fbtmeeter.appaudio import pcm_to_float
+    pcm = (np.ones((480, 2), dtype="<f4") * 0.5).tobytes()
+    for frames in (-1, 0):
+        x = pcm_to_float(pcm, frames)
+        assert x is not None and x.shape == (480, 2) and abs(float(x[0, 0]) - 0.5) < 1e-6

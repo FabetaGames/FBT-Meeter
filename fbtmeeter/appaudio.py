@@ -23,8 +23,12 @@ def _norm(name: str) -> str:
 
 def pcm_to_float(pcm: bytes, frames: int) -> np.ndarray | None:
     """Bytes do ProcTap -> (n, 2) float32. float32 (padrão) ou int16 (alternativa do ProcTap)."""
-    if not pcm or frames <= 0:
+    if not pcm:
         return None
+    if frames <= 0:   # o ProcTap entrega frames=-1 ("desconhecido"): deduz pelo tamanho (float32 estéreo = 8 bytes/quadro)
+        frames = len(pcm) // 8
+        if frames <= 0:
+            return None
     if len(pcm) == frames * 2 * 4:
         a = np.frombuffer(pcm, dtype="<f4")
     elif len(pcm) == frames * 2 * 2:
@@ -181,7 +185,7 @@ class _Worker(threading.Thread):
     # callbacks da biblioteca chegam em outra thread: só guarda e acorda
     def _cb(self, cap: _Capture):
         def on_data(pcm, frames=0, *_a):
-            x = pcm_to_float(bytes(pcm), int(frames) if frames else len(pcm) // 8)
+            x = pcm_to_float(bytes(pcm), int(frames or 0))
             if x is None:
                 return
             with cap.lock:
