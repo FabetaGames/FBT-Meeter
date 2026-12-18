@@ -42,6 +42,28 @@ def pcm_to_float(pcm: bytes, frames: int) -> np.ndarray | None:
 
 
 # ------------------------------------------------------------------ Windows
+def _other_devices(add) -> None:
+    """Sessões de áudio das placas de saída que não são a padrão. Função própria: os ponteiros COM locais morrem
+    ao retornar (liberados na hora, nesta thread, com o COM ainda ativo)."""
+    try:
+        from ctypes import POINTER, cast
+        from comtypes import CLSCTX_ALL
+        from pycaw.pycaw import AudioSession, AudioUtilities, IAudioSessionControl2, IAudioSessionManager2
+        coll = AudioUtilities.GetDeviceEnumerator().EnumAudioEndpoints(0, 1)
+        for i in range(coll.GetCount()):
+            try:
+                mgr = coll.Item(i).Activate(IAudioSessionManager2._iid_, CLSCTX_ALL, None)
+                mgr = cast(mgr, POINTER(IAudioSessionManager2))
+                en = mgr.GetSessionEnumerator()
+                for j in range(en.GetCount()):
+                    c2 = en.GetSession(j).QueryInterface(IAudioSessionControl2)
+                    add(AudioSession(c2))
+            except Exception:  # noqa: BLE001
+                continue
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class WindowsBackend:
     """Lista programas e abre capturas. Tudo opcional: falta de biblioteca vira mensagem, nunca exceção."""
 
@@ -58,9 +80,16 @@ class WindowsBackend:
             return False, f"biblioteca 'psutil' ausente ({exc})"
         return True, ""
 
+    _com_lock = threading.Lock()
+
     @staticmethod
     def _sessions() -> dict[int, bool]:
-        """{pid: tocando agora?} das sessões de áudio de TODAS as saídas ativas (precisa do pycaw; sem ele, vazio)."""
+        """{pid: tocando agora?} das sessões de áudio de TODAS as saídas ativas (precisa do pycaw; sem ele, vazio).
+
+        Cuidado: os objetos COM do comtypes se liberam no __del__. Se o COM for encerrado (CoUninitialize) ou o coletor
+        de lixo rodar em outra thread depois, o Release dá "access violation" e derruba o programa inteiro. Por isso:
+        uma única consulta por vez, nunca chama CoUninitialize e libera tudo (gc) antes de sair."""
+        import gc
         out: dict[int, bool] = {}
 
         def add(s) -> None:
@@ -68,38 +97,21 @@ class WindowsBackend:
             if pid:
                 out[pid] = out.get(pid, False) or getattr(s, "State", 0) == 1
 
-        try:
-            import comtypes
-            from pycaw.pycaw import AudioUtilities
-            comtypes.CoInitialize()
+        with WindowsBackend._com_lock:
             try:
-                try:   # todas as placas de saída (o Brave pode estar tocando em outra que não a padrão)
-                    from ctypes import POINTER, cast
-                    from comtypes import CLSCTX_ALL
-                    from pycaw.pycaw import (AudioSession, IAudioSessionControl2, IAudioSessionManager2)
-                    coll = AudioUtilities.GetDeviceEnumerator().EnumAudioEndpoints(0, 1)
-                    for i in range(coll.GetCount()):
-                        try:
-                            mgr = coll.Item(i).Activate(IAudioSessionManager2._iid_, CLSCTX_ALL, None)
-                            mgr = cast(mgr, POINTER(IAudioSessionManager2))
-                            en = mgr.GetSessionEnumerator()
-                            for j in range(en.GetCount()):
-                                ctl = en.GetSession(j)
-                                c2 = ctl.QueryInterface(IAudioSessionControl2)
-                                add(AudioSession(c2))
-                        except Exception:  # noqa: BLE001
-                            continue
-                except Exception:  # noqa: BLE001
-                    pass
+                import comtypes
+                from pycaw.pycaw import AudioUtilities
+                comtypes.CoInitialize()      # idempotente por thread; propositalmente sem CoUninitialize
                 try:
-                    for s in AudioUtilities.GetAllSessions():
+                    for s in AudioUtilities.GetAllSessions():   # saída padrão
                         add(s)
                 except Exception:  # noqa: BLE001
                     pass
+                _other_devices(add)
+            except Exception:  # noqa: BLE001
+                pass
             finally:
-                comtypes.CoUninitialize()
-        except Exception:  # noqa: BLE001
-            pass
+                gc.collect()     # solta os ponteiros COM aqui, com o COM ainda ativo e a trava segurada
         return out
 
     def list_apps(self) -> list[dict]:
@@ -125,6 +137,17 @@ class WindowsBackend:
                 e["playing"] = e["playing"] or sess[pid]
         return sorted(apps.values(), key=lambda a: (not a["playing"], not a["audio"], a["name"].lower()))
 
+    _cache: tuple[float, dict[int, bool]] = (0.0, {})
+
+    def _sessions_cached(self, ttl: float = 10.0) -> dict[int, bool]:
+        """pids_for roda a cada 1,5 s: consultar o COM tanto assim é desnecessário (e arriscado)."""
+        now = time.monotonic()
+        at, val = self._cache
+        if now - at > ttl:
+            val = self._sessions()
+            self._cache = (now, val)
+        return val
+
     def pids_for(self, exe: str) -> list[int]:
         """Processos "raiz" do programa (os filhos entram junto na captura por árvore de processos)."""
         import psutil
@@ -134,7 +157,7 @@ class WindowsBackend:
         if not procs:
             return []
         roots = [pid for pid, i in procs.items() if i.get("ppid") not in procs]
-        sess = self._sessions()
+        sess = self._sessions_cached()
         if sess:   # com o pycaw, prefere só as instâncias que têm áudio
             def has_audio(root: int) -> bool:
                 if root in sess:
