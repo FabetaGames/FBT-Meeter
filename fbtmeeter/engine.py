@@ -147,6 +147,7 @@ class Engine:
             if {"source", "vban_name", "send_name", "send_host", "send_port"} & kw.keys():
                 self.net.sync()
             if {"source", "app_name"} & kw.keys():
+                self.apps.retry()
                 self.apps.sync()
 
     def set_bus(self, bid: str, **kw) -> None:

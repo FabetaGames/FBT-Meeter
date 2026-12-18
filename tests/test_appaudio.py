@@ -232,3 +232,24 @@ def test_proctap_exposes_the_class_we_use():
     import pytest
     proctap = pytest.importorskip("proctap")
     assert getattr(proctap, "ProcessAudioCapture", None) or getattr(proctap, "ProcTap", None)
+
+
+def test_crash_guard_blocks_capture_after_unclean_exit(tmp_path):
+    guard = tmp_path / "g.lock"
+    guard.write_text("1")          # sobrou de uma queda anterior
+    eng = Engine(sample_rate=48000, block=128, net_options={"enable_discovery": False})
+    be = FakeBackend()
+    eng.apps = AppManager(eng, backend=be)
+    eng.apps.guard_file = guard
+    eng.set_strip("HW2", source="app", app_name="game.exe", routes=["A2"])
+    eng.start()
+    try:
+        assert eng.apps.blocked and not eng.apps.workers and not be.opened
+        assert not guard.exists()
+        assert "desligada" in eng.apps.status(eng.strip("HW2"))
+        eng.set_strip("HW2", app_name="Discord.exe")      # o usuário escolhe de novo: tenta outra vez
+        assert not eng.apps.blocked and eng.apps.workers
+        assert guard.exists()
+    finally:
+        eng.stop()
+    assert not guard.exists()      # saída normal limpa a marca

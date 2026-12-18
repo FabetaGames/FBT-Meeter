@@ -160,6 +160,7 @@ def main(argv=None, app_default: bool = False) -> int:
                     n_a=args.a, n_b=args.b,
                     net_options={"vban_port": args.vban_port, "discovery_port": args.discovery_port,
                                  "enable_discovery": not args.no_discovery})
+    engine.apps.guard_file = data_dir / "captura-programa.lock"
     autosave = AutoSave(engine, data_dir / "session.json")
     done = threading.Event()
     srv_holder: dict = {}

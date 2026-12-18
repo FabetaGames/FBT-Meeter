@@ -189,6 +189,8 @@ class _Worker(threading.Thread):
         self.status = "iniciando"
         self.last_data = 0.0
         self._rs = None
+        self._healthy = False
+        self._t0 = time.monotonic()
 
     # callbacks da biblioteca chegam em outra thread: só guarda e acorda
     def _cb(self, cap: _Capture):
@@ -274,6 +276,9 @@ class _Worker(threading.Thread):
                 x = self._rs.process(x)
             if len(x):
                 self.last_data = time.monotonic()
+                if not self._healthy and self.last_data - self._t0 > 8.0:
+                    self._healthy = True
+                    self.mgr._guard(False)     # rodou 8 s sem derrubar o programa: capturas seguras
                 try:
                     eng.process_strip(self.sid, x)
                 except KeyError:
@@ -294,6 +299,8 @@ class AppManager:
         self.engine = engine
         self._backend = backend
         self._lock = threading.RLock()
+        self.guard_file = None      # Path: marca "capturando"; se sobrar no próximo início, o processo caiu na captura
+        self.blocked = ""           # motivo, quando a captura foi desligada por causa de uma queda anterior
         self.workers: dict[str, _Worker] = {}
 
     @property
@@ -319,6 +326,23 @@ class AppManager:
                 why = f"não consegui listar os programas ({exc})"
         return {"available": ok, "reason": why, "apps": apps}
 
+    def _guard(self, on: bool) -> None:
+        g = self.guard_file
+        if g is None:
+            return
+        try:
+            if on:
+                g.parent.mkdir(parents=True, exist_ok=True)
+                g.write_text(str(time.time()), encoding="utf-8")
+            else:
+                g.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def retry(self) -> None:
+        """O usuário trocou a origem/programa: tenta de novo mesmo após uma queda anterior."""
+        self.blocked = ""
+
     def sync(self) -> None:
         eng = self.engine
         with self._lock:
@@ -330,6 +354,14 @@ class AppManager:
             ok, _why = self.available() if want else (True, "")
             if not ok:
                 return
+            if want and not self.workers and not self.blocked and self.guard_file is not None and self.guard_file.exists():
+                self.blocked = ("captura de programa desligada: o FBT Meeter fechou durante a captura da última vez. "
+                                "Escolha o programa de novo para tentar outra vez")
+                self._guard(False)
+            if self.blocked:
+                return
+            if want and not self.workers:
+                self._guard(True)
             for sid, exe in want.items():
                 if sid not in self.workers:
                     w = self.workers[sid] = _Worker(self, sid, exe)
@@ -340,6 +372,7 @@ class AppManager:
             for w in self.workers.values():
                 w.stop()
             self.workers.clear()
+            self._guard(False)
 
     def status(self, strip) -> str:
         if not self.engine.running:
@@ -349,6 +382,8 @@ class AppManager:
         ok, why = self.available()
         if not ok:
             return f"erro: {why}"
+        if self.blocked:
+            return f"erro: {self.blocked}"
         w = self.workers.get(strip.id)
         return w.status if w is not None else "iniciando"
 
