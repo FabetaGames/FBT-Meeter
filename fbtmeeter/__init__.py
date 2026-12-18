@@ -1,3 +1,3 @@
 """FBT Meeter: mixer de áudio multi-entrada (código original)."""
 
-__version__ = "1.1.4"
+__version__ = "1.1.5"

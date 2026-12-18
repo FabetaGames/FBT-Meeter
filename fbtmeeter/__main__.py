@@ -26,6 +26,21 @@ def _fix_streams(data_dir) -> None:
             sys.stderr = log
 
 
+def _enable_crash_log(data_dir) -> None:
+    """Falha nativa (DLL de captura, driver) mata o processo sem aviso: registra a pilha em fbtmeeter-crash.log."""
+    try:
+        import faulthandler
+        data_dir.mkdir(parents=True, exist_ok=True)
+        global _CRASH_FILE
+        _CRASH_FILE = open(data_dir / "fbtmeeter-crash.log", "a", encoding="utf-8", buffering=1)
+        faulthandler.enable(file=_CRASH_FILE, all_threads=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+_CRASH_FILE = None
+
+
 def _check_dependencies() -> str | None:
     missing = []
     # sounddevice é opcional aqui: sem ele (ou sem PortAudio) o programa abre e mostra o erro de áudio na interface
@@ -99,7 +114,8 @@ def main(argv=None, app_default: bool = False) -> int:
     ap.add_argument("--b", type=int, default=5)
     ap.add_argument("--vban-port", type=int, default=6980)
     ap.add_argument("--discovery-port", type=int, default=6981)
-    ap.add_argument("--no-discovery", action="store_true")
+    _fix_streams(data_dir)
+    _enable_crash_log(data_dir)
     ap.add_argument("--no-asio", action="store_true", help="não carrega o suporte a ASIO")
     ap.add_argument("--diagnostico", action="store_true", help="mostra os dispositivos de áudio e possíveis problemas")
     args = ap.parse_args(argv)

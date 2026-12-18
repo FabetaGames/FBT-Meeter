@@ -148,6 +148,11 @@ class WindowsBackend:
             roots = with_audio or roots
         return sorted(roots)
 
+    @staticmethod
+    def alive(pid: int) -> bool:
+        import psutil
+        return psutil.pid_exists(pid)
+
     def open(self, pid: int, on_data):
         import proctap
         cls = getattr(proctap, "ProcessAudioCapture", None) or getattr(proctap, "ProcTap", None)   # nome mudou entre versões
@@ -206,8 +211,17 @@ class _Worker(threading.Thread):
         except Exception as exc:  # noqa: BLE001
             self.status = f"erro: {exc}"
             return
-        for pid in [p for p in self.caps if p not in pids]:
-            self.caps.pop(pid).stop()
+        alive = getattr(be, "alive", None)
+        if alive is not None:
+            # captura da árvore de processos: o PID "raiz" pode variar de uma varredura para outra (navegadores),
+            # e abrir/fechar a captura nativa toda hora é arriscado. Só larga quem fechou de verdade.
+            for pid in [p for p in self.caps if not alive(p)]:
+                self.caps.pop(pid).stop()
+            if self.caps:
+                pids = []
+        else:
+            for pid in [p for p in self.caps if p not in pids]:
+                self.caps.pop(pid).stop()
         for pid in pids:
             if pid in self.caps:
                 continue
