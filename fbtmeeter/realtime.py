@@ -21,9 +21,9 @@ def boost_process() -> list[str]:
         return applied
     _done = True
     try:
-        # o callback de áudio precisa do GIL: com o padrão (5 ms) ele podia esperar quase um bloco inteiro por outra thread
-        sys.setswitchinterval(0.0005)
-        applied.append("GIL 0,5 ms")
+        # o callback de áudio precisa do GIL: com o padrão (5 ms) ele podia esperar um bloco inteiro por outra thread
+        sys.setswitchinterval(0.001)
+        applied.append("GIL 1 ms")
     except Exception:  # noqa: BLE001
         pass
     try:
@@ -39,10 +39,16 @@ def boost_process() -> list[str]:
         import ctypes
         from ctypes import wintypes
         k32 = ctypes.windll.kernel32
+        # sem argtypes o ctypes tenta converter o pseudo-handle (-1) para int de 32 bits e dá OverflowError
         k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k32.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
         h = k32.GetCurrentProcess()
-        if k32.SetPriorityClass(h, 0x80):          # HIGH_PRIORITY_CLASS
-            applied.append("prioridade alta")
+        try:
+            if k32.SetPriorityClass(h, 0x8000):    # ABOVE_NORMAL: acima dos outros apps sem arriscar travar o sistema
+                applied.append("prioridade acima do normal")
+        except Exception as exc:  # noqa: BLE001
+            applied.append(f"prioridade falhou ({exc})")
         try:
             ctypes.windll.winmm.timeBeginPeriod(1)
             applied.append("relógio 1 ms")
@@ -53,8 +59,11 @@ def boost_process() -> list[str]:
             _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
 
         st = _Throttle(1, 1, 0)                    # EXECUTION_SPEED: controlado por nós, desligado (sem EcoQoS)
-        if k32.SetProcessInformation(h, 4, ctypes.byref(st), ctypes.sizeof(st)):
-            applied.append("sem EcoQoS")
+        try:
+            if k32.SetProcessInformation(h, 4, ctypes.byref(st), ctypes.sizeof(st)):
+                applied.append("sem EcoQoS")
+        except Exception as exc:  # noqa: BLE001
+            applied.append(f"EcoQoS falhou ({exc})")
     except Exception:  # noqa: BLE001
         pass
     return applied

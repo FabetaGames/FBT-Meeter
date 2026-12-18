@@ -8,7 +8,7 @@ def test_boost_process_is_safe_and_shortens_gil_interval():
     try:
         realtime._done = False
         applied = realtime.boost_process()
-        assert "GIL 0,5 ms" in applied
+        assert "GIL 1 ms" in applied
         assert sys.getswitchinterval() <= 0.001
         assert realtime.boost_process() == []      # só uma vez
     finally:

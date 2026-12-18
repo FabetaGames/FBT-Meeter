@@ -426,7 +426,9 @@ class VbanSender(threading.Thread):
                     self.active_port = found[1]
                     self.status = f"ok → {addr[0]}:{addr[1]}"
             if now < due:
-                self._stop_ev.wait(max(0.0, due - now - 0.0005))
+                # nunca espera 0: um laço de "quase na hora" girava a CPU inteira (um por envio). Com o relógio em 1 ms,
+                # dormir 1 ms a mais no pior caso é só jitter de < 1 ms, que o receptor absorve; due não deriva.
+                self._stop_ev.wait(max(0.001, due - now - 0.001))
                 continue
             due += period
             if now - due > 0.1:  # atrasou muito: não tenta recuperar em rajada
