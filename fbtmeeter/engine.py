@@ -26,6 +26,7 @@ from .dsp import Compressor, NoiseGate, PeakMeter, ThreeBandEQ, apply_balance, d
 from .model import Bus, Strip, auto_stream_name, default_buses, default_strips
 from .ring import FrameRing
 from .sounds import SoundPlayer, load_audio
+from .realtime import boost_thread
 from .appaudio import AppManager
 from .vban import NetManager
 
@@ -395,11 +396,12 @@ class Engine:
             np.clip(outdata, -1.0, 1.0, out=outdata)
 
         if spec["kind"] == "in":
-            return lambda indata, frames, t, status: do_in(indata)  # noqa: ARG005
+            return lambda indata, frames, t, status: (boost_thread(), do_in(indata))[1]  # noqa: ARG005
         if spec["kind"] == "out":
-            return lambda outdata, frames, t, status: do_out(outdata, frames)  # noqa: ARG005
+            return lambda outdata, frames, t, status: (boost_thread(), do_out(outdata, frames))[1]  # noqa: ARG005
 
         def duplex(indata, outdata, frames, t, status):  # noqa: ARG001
+            boost_thread()
             do_in(indata)
             do_out(outdata, frames)
         return duplex
@@ -587,6 +589,7 @@ class Engine:
 
         Um relógio próprio puxa o áudio dos strips ativos roteados a elas e descarta o resultado.
         """
+        boost_thread()
         period = self.block / self.sample_rate
         nxt = time.perf_counter()
         while not self._ghost_stop.wait(max(0.0, nxt - time.perf_counter())):

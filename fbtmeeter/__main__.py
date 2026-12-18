@@ -160,6 +160,8 @@ def main(argv=None, app_default: bool = False) -> int:
                     n_a=args.a, n_b=args.b,
                     net_options={"vban_port": args.vban_port, "discovery_port": args.discovery_port,
                                  "enable_discovery": not args.no_discovery})
+    from .realtime import boost_process
+    print("tempo real:", ", ".join(boost_process()) or "nada aplicado", file=sys.stderr, flush=True)
     engine.apps.guard_file = data_dir / "captura-programa.lock"
     autosave = AutoSave(engine, data_dir / "session.json")
     done = threading.Event()

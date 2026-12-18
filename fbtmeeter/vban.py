@@ -22,6 +22,7 @@ import time
 
 import numpy as np
 
+from .realtime import boost_thread
 from .model import valid_stream_name
 
 VBAN_PORT = 6980
@@ -320,6 +321,7 @@ class VbanReceiver:
             self._sock.close()
 
     def _run(self) -> None:
+        boost_thread()
         eng = self.engine
         while not self._stop.is_set():
             try:
@@ -389,6 +391,7 @@ class VbanSender(threading.Thread):
         return peer["ip"], peer.get("port") or self.port  # o receptor informa a porta que conseguiu abrir
 
     def run(self) -> None:
+        boost_thread()
         winmm = None
         if sys.platform == "win32":
             try:

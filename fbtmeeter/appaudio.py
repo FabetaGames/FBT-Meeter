@@ -13,6 +13,8 @@ import time
 
 import numpy as np
 
+from .realtime import boost_thread
+
 CAPTURE_RATE = 48000          # o ProcTap entrega 48 kHz estéreo
 RESCAN_S = 1.5                # de quanto em quanto tempo procura o programa / novas janelas de áudio
 
@@ -285,6 +287,7 @@ class _Worker(threading.Thread):
         return mix
 
     def run(self) -> None:
+        boost_thread()
         eng = self.mgr.engine
         next_scan = 0.0
         while not self.stop_ev.is_set():
