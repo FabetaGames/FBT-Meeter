@@ -218,13 +218,22 @@ class Engine:
         p = self._sounds.get(key)
         return bool(p and p.playing)
 
+    def _source_floor(self, s) -> int | None:
+        """Folga mínima do leitor para fontes que chegam em pacotes: rede (256 frames) e programa (10 ms da captura).
+        Sem ela, qualquer atraso de uma thread vira um corte no áudio."""
+        if s.source == "vban":
+            return max(int(self.block * 1.5), 320)
+        if s.source == "app":
+            return min(max(int(self.block * 1.5), int(self.sample_rate * 0.014)), self.block * 12)   # ~14 ms: um pacote de captura + folga
+        return None
+
     def render_strip(self, sid: str, n: int, tag: str = "net") -> np.ndarray:
         """Áudio já processado de uma entrada (para enviar por VBAN), com leitor próprio de quem consome."""
         srt = self._srt[self.strip(sid).id]
         rkey = f"tx#{tag}"
         reader = srt.readers.get(rkey)
         if reader is None:
-            reader = srt.readers[rkey] = srt.ring.reader(block=self.block)
+            reader = srt.readers[rkey] = srt.ring.reader(block=self.block, min_target=self._source_floor(self.strip(sid)))
         out = reader.read(n)
         for p in list(self._sounds.values()):   # áudio do macro tocado "nesta entrada" também vai junto no envio VBAN dela
             if p.bus_id == sid:
@@ -247,7 +256,7 @@ class Engine:
             reader = srt.readers.get(rkey)
             if reader is None:
                 # fontes de rede chegam em pacotes de 256 frames: o piso de folga precisa comportar um pacote
-                floor = max(int(self.block * 1.5), 320) if s.source == "vban" else None
+                floor = self._source_floor(s)
                 reader = srt.readers[rkey] = srt.ring.reader(block=self.block, min_target=floor)
             out += reader.read(n)
         target = 0.0 if b.mute else db_to_lin(b.gain_db)
