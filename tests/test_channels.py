@@ -424,6 +424,9 @@ class OutputBufferAndXrunTests(Base):
             out = [r for r in Rec.opened if r.kind == "out"][-1]
             flags = mock.Mock(input_overflow=False, output_underflow=True)
             data = np.zeros((BLK, 2), dtype=np.float32)
+            out.cb(data, BLK, None, flags)          # no 1º segundo depois de abrir: ruído de partida, não conta
+            self.assertEqual(e._brt["A1"].xruns, 0)
+            e._brt["A1"].opened_at -= 5.0           # "passaram-se" 5 s
             out.cb(data, BLK, None, flags)
             out.cb(data, BLK, None, flags)
             out.cb(data, BLK, None, None)

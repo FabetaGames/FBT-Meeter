@@ -86,6 +86,9 @@ class _Group:
             self.stream = None
 
 
+WARMUP_S = 1.0   # janela inicial em que avisos de falta/sobra de áudio da placa não são contados
+
+
 class Engine:
     def __init__(self, sample_rate: int = 48000, block: int = 256, n_hw: int = 7, n_virtual: int = 3,
                  n_a: int = 7, n_b: int = 5, net_options: dict | None = None, exclusive: bool = False,
@@ -403,12 +406,17 @@ class Engine:
 
         def count(status) -> None:
             """O Windows/driver avisa quando a placa perdeu amostras: é a prova de que o picote veio do nosso lado."""
+            now = time.monotonic()
+            # o primeiro segundo depois de abrir é ruído de partida do driver (HDMI/DirectSound marcam dezenas de
+            # "faltou áudio" enquanto o fluxo estabiliza): só conta o que acontece depois
             if status.input_overflow:
                 for rt in in_rts:
-                    rt.xruns += 1
+                    if now - rt.opened_at > WARMUP_S:
+                        rt.xruns += 1
             if status.output_underflow:
                 for rt in out_rts:
-                    rt.xruns += 1
+                    if now - rt.opened_at > WARMUP_S:
+                        rt.xruns += 1
 
         if spec["kind"] == "in":
             def in_cb(indata, frames, t, status):  # noqa: ARG001
